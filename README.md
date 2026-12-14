@@ -6,7 +6,9 @@ WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, �
 - 브랜치 목록 — https://github.com/nabarou-crypto/WI-sync/branches
 - Pull Requests — https://github.com/nabarou-crypto/WI-sync/pulls
 
-**담당 브랜치에서 작업하고, Pull Request(PR)로 `main`에 병합을 요청해 주세요.** 처음 참여하는 팀원은 GitHub 공동 작업자 초대를 수락해야 담당 브랜치에 변경 사항을 올릴 수 있습니다.
+**`main`에 반영하려면 담당 브랜치에 푸시한 뒤 Pull Request(PR)를 만드세요.** 필수 리뷰 승인은 0건입니다. 병합 권한이 있으면 본인이 만든 PR도 직접 병합할 수 있습니다.
+
+처음 참여하는 팀원은 GitHub 공동 작업자 초대를 수락해야 담당 브랜치에 변경 사항을 올릴 수 있습니다.
 
 ## 1. 담당 브랜치 확인
 
@@ -127,7 +129,7 @@ git push origin feature/frontend
 2. **base**는 `main`, **compare**는 본인이 방금 푸시한 담당 브랜치로 지정합니다.
 3. 변경 파일과 커밋을 확인하고 **Create pull request**를 클릭합니다.
 4. 제목과 본문을 작성한 뒤 **Create pull request**로 제출합니다.
-5. 팀 채팅방에 PR 링크를 공유하고 관련 담당자에게 리뷰를 요청합니다.
+5. 팀 채팅방에 PR 링크를 공유합니다. 리뷰가 필요하면 관련 담당자에게 요청하세요.
 
 PR 제목 예시 — [Frontend] 로그인 및 회원가입 화면 구현
 
@@ -155,13 +157,28 @@ PR 제목 예시 — [Frontend] 로그인 및 회원가입 화면 구현
 
 GitHub 공식 PR 작성 가이드 — https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request
 
-## 6. 리뷰와 병합
+## 6. PR을 main에 병합하기
+
+보호된 `main` 브랜치에는 직접 푸시, 강제 푸시, 브랜치 삭제가 차단됩니다. **PR은 필수이고 코드 리뷰는 선택 사항입니다.**
+
+1. PR에서 병합 대상이 `main`인지 확인하고 **Files changed**에서 변경 내용을 검토합니다.
+2. **Conversation** 탭에서 충돌이나 병합을 막는 조건이 없는지 확인합니다. 충돌이 있으면 담당 브랜치에서 해결하고 다시 푸시합니다.
+3. **Merge pull request**를 누른 뒤 **Confirm merge**를 선택합니다.
+4. PR에 **Merged**가 표시되면 GitHub의 `main`에 반영된 것입니다. 다음 작업을 위해 담당 브랜치를 유지하세요.
 
 - 수정 요청을 받으면 같은 담당 브랜치에서 수정한 뒤 다시 커밋하고 푸시합니다. 기존 PR에 변경 사항이 자동으로 반영됩니다.
-- 팀원이 리뷰하고 팀장이 확인한 뒤 `main`에 병합합니다. 담당 브랜치는 다음 작업을 위해 유지합니다.
 - 같은 브랜치에 여러 명이 푸시하면 열린 PR에 함께 포함됩니다. 작업 범위와 푸시 시점을 먼저 맞춰 주세요.
 
-전체 흐름 — 담당 브랜치 선택 → 최신 코드 반영 → 개인 환경 설정 확인 → 개발 및 테스트 → 커밋 대상 검토 → 커밋 → 푸시 → PR 제출 → 리뷰 → 병합
+### 병합 후 로컬 main 최신화
+
+커밋하지 않은 변경 사항이 없는지 `git status`로 확인한 뒤 실행하세요.
+
+```bash
+git switch main
+git pull --ff-only origin main
+```
+
+다음 작업은 본인 담당 브랜치로 돌아가 3절의 동기화 절차부터 시작합니다.
 
 ## 7. 개발 전 읽을 문서
 
@@ -175,6 +192,7 @@ GitHub 공식 PR 작성 가이드 — https://docs.github.com/en/pull-requests/h
 - `main`에 직접 푸시하거나 `git push --force`를 사용하지 않습니다.
 - 다른 팀원의 담당 코드, API 또는 DB 구조를 변경하기 전에 관련 담당자와 협의합니다.
 - 공개 저장소입니다. API 키, 비밀번호, 기기 인증서, `.env`, 기업 원본 자료, 개인정보는 업로드하지 않습니다. PR에 첨부할 화면과 로그도 확인합니다.
+- Secret Scanning과 Push Protection이 활성화되어 있습니다. 비밀정보 탐지로 푸시가 차단되면 해당 값을 포함한 커밋을 수정한 뒤 다시 푸시하세요.
 - `venv/`, `node_modules/`, 로컬 DB 파일은 커밋에서 제외합니다.
 - AI 코딩 도구를 사용할 때도 `AGENTS.md`의 규칙을 따릅니다.
 - PR을 제출하기 전에 변경한 기능을 테스트하고 결과를 기록합니다.
