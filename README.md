@@ -18,7 +18,7 @@ WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, �
 | `feature/frontend` | 웹 화면, UI/UX, API 연동 |
 | `feature/backend` | FastAPI, 서버, 비즈니스 로직 |
 | `feature/ai` | LLM, 프롬프트, AI 데이터 처리 |
-| `feature/database` | SQLite 설계, DB 연동 및 마이그레이션 |
+| `feature/database` | PostgreSQL 설계, DB 연동 및 마이그레이션 |
 | `feature/docs` | 기획서, 설계서, 프로젝트 문서 |
 
 ## 2. 프로젝트 내려받기
@@ -78,7 +78,7 @@ if (-not (Test-Path -LiteralPath .env)) {
 편집기로 `.env`를 열고 담당 기능에 필요한 항목의 등호 뒤에 값을 입력하세요.
 
 - `OPENAI_API_KEY` — 본인에게 발급된 OpenAI API 키
-- `DATABASE_URL` — 로컬 데이터베이스 연결 주소
+- `DATABASE_URL` — 개인 개발용 또는 팀 공용 PostgreSQL 연결 주소. 공용 DB는 개인별 계정을 사용하세요.
 - `SECRET_KEY` — 개인 개발 환경에서 사용할 비밀키
 - `MQTT_USERNAME`, `MQTT_PASSWORD` — MQTT 브로커 접속 계정과 비밀번호
 
@@ -87,7 +87,7 @@ if (-not (Test-Path -LiteralPath .env)) {
 **커밋 전** [`.gitignore`](.gitignore)의 적용 범위를 확인하세요. Git은 이 규칙에 따라 새 파일을 자동으로 제외합니다. 이미 추적 중인 파일에는 적용되지 않습니다.
 
 - 기업 원본은 `data/raw/`, 비공개 자료는 `data/private/`, 업로드 파일은 `uploads/`에 보관하세요. 다른 경로의 PDF나 사진은 커밋 대상에 포함될 수 있습니다.
-- 로컬 SQLite DB, 인증서와 개인키, 가상환경, `node_modules/`도 제외 규칙에 포함됩니다.
+- PostgreSQL 데이터(data/pgdata/)와 백업(data/backups/), 인증서와 개인키, 가상환경, `node_modules/`도 제외 규칙에 포함됩니다.
 
 ```bash
 git check-ignore -v -- .env data/raw/manual.pdf
