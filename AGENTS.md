@@ -18,7 +18,7 @@
 
 ## 기술 스택
 
-- 웹 화면은 HTML·CSS·JavaScript, 백엔드 API는 Python·FastAPI, 데이터 저장은 SQLite를 기준으로 합니다.
+- 웹 화면은 HTML·CSS·JavaScript, 백엔드 API는 Python·FastAPI, 데이터 저장은 PostgreSQL을 기준으로 합니다.
 - 문서 구조화와 콘텐츠 초안 생성에 LLM을 활용합니다.
 - 기업 사진을 확보하기 전에는 예시 사진에 작업 위치를 수동 표시합니다. 사진과 라벨이 확보되면 YOLO-Seg·OpenCV 기반 인식을 검증합니다. 음성 해설에는 로컬 TTS와 Whisper 동기화를 검토합니다.
 
@@ -30,7 +30,7 @@
 ## 저장소 구조
 
 - `frontend/`는 HTML·CSS·JavaScript 화면, 공용 UI, API 호출과 장비 데이터 형식을 관리합니다.
-- `backend/`는 FastAPI와 SQLite를 사용해 PDF 추출, 검수, 교육 콘텐츠, 장비 등록·수집·명령 처리를 담당합니다.
+- `backend/`는 FastAPI와 PostgreSQL을 사용해 PDF 추출, 검수, 교육 콘텐츠, 장비 등록·수집·명령 처리를 담당합니다.
 - `ai/`는 프롬프트, LLM 호출, 초안 생성 에이전트와 평가셋을 관리합니다.
 - `contracts/`는 장비 상태·센서 이벤트·명령·실행 결과의 공용 스키마와 버전을 관리합니다.
 - `infra/`는 Docker, 로컬 MQTT 브로커와 DB 마이그레이션을 관리합니다.
@@ -55,7 +55,7 @@
 
 | 영역 | 예정 명령과 검증 범위 |
 | --- | --- |
-| 백엔드·공용 계약 | 저장소 루트에서 `python -m pytest tests/unit tests/integration`으로 API·SQLite·MQTT와 메시지 형식 검증 |
+| 백엔드·공용 계약 | 저장소 루트에서 `python -m pytest tests/unit tests/integration`으로 API·PostgreSQL·MQTT와 메시지 형식 검증 |
 | 프론트엔드 | `frontend/`에 도구와 스크립트를 구성한 뒤 해당 폴더에서 `npm run lint`, `npm run build`로 HTML·CSS·JavaScript 검사 및 빌드 |
 | AI | 저장소 루트에서 `python -m pytest tests/unit`으로 구조화 결과 검증을 실행하고 `ai/evaluations/`의 기대값과 비교 |
 | 펌웨어 | 장비 폴더와 호스트 테스트 환경을 추가한 뒤 `pio test -e native`로 실장비 없이 펌웨어 단위 테스트 실행 |

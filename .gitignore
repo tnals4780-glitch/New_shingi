@@ -19,7 +19,11 @@ uploads/
 *.hwp
 *.hwpx
 
-# 로컬 SQLite 데이터와 트랜잭션 파일
+# PostgreSQL 데이터 디렉터리와 백업
+/data/pgdata/
+/data/backups/
+
+# 기존 로컬 DB 파일과 트랜잭션 파일
 *.db
 *.db-journal
 *.db-shm
