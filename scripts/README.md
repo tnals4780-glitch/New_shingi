@@ -1,0 +1,55 @@
+# Windows 팀원용 로컬 AI 설치
+
+각 팀원 PC에서 Qwen3 4B를 실행합니다. 다른 팀원의 PC나 API 키는 필요하지 않습니다. 첫 설치는 인터넷과 모델 저장 공간 약 2.5GB 외에 Python, Ollama, 가상환경을 설치할 여유 공간이 필요합니다.
+
+## 처음 한 번
+
+Git으로 내려받은 `WI-sync` 폴더에서 일반 PowerShell을 엽니다. 스크립트 내용을 확인한 뒤 실행하세요.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+위 옵션은 해당 PowerShell 프로세스에만 적용됩니다. 조직에서 스크립트 실행이나 프로그램 설치를 제한하면 관리자가 승인한 환경에서 실행하세요.
+
+1. Python 3.11~3.14를 확인합니다. 지원 버전이 없으면 WinGet으로 Python 3.12 설치를 요청합니다.
+2. 프로젝트의 `.venv`를 만들거나 재사용하고 [패키지 목록](../backend/requirements.txt)에 따라 설치한 뒤 의존성 충돌을 검사합니다. PDF 추출용 PyMuPDF와 이미지 처리용 Pillow도 포함합니다. 가상환경을 따로 활성화할 필요가 없습니다.
+3. Ollama가 없으면 WinGet 설치를 요청합니다. 필요한 경우 설치 화면에서 약관과 대상 프로그램을 확인하세요. 기존 `.env`는 유지하고 없을 때만 예시 파일을 복사합니다.
+4. [프로젝트 전용 모델 저장소](../ai/models/README.md)를 준비하고 임시 서버로 모델 식별값과 실제 응답을 확인합니다. `Inference OK`와 `Setup OK`가 나오면 성공입니다. 임시 서버는 종료됩니다.
+
+## 개발할 때
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+```
+
+이 창은 열어 두고 다른 PowerShell에서 다음 명령으로 모델을 확인하세요. 종료는 서버 창에서 Ctrl+C입니다.
+
+```powershell
+(Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.name
+```
+
+기대 출력은 `qwen3:4b`입니다. 프로젝트용 채팅 API는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다. 이 스크립트는 Ollama만 실행합니다. FastAPI 서비스와 PostgreSQL은 별도 개발 범위입니다.
+
+기존 콘텐츠 생성기는 `LocalModel(11435, "qwen3:4b")`로 연결할 수 있습니다. 영상 파일 렌더링에 사용하는 FFmpeg와 선택 사항인 Piper 음성 도구는 이 설치 범위에 포함되지 않습니다.
+
+## 문제가 생기면
+
+| 증상 | 조치 |
+| --- | --- |
+| WinGet이 없거나 설치할 수 없음 | [Python](https://www.python.org/downloads/windows/) 3.12와 [Ollama](https://ollama.com/download/windows)를 설치하고 새 터미널에서 다시 시작합니다. |
+| 기존 가상환경이 불완전하거나 버전이 맞지 않음 | 기존 환경을 보존하고 새 작업 폴더에 저장소를 내려받아 실행합니다. |
+| 11435 포트 사용 중 | 이미 실행한 프로젝트 서버를 Ctrl+C로 종료한 뒤 재시도합니다. 다른 프로그램은 임의로 종료하지 마세요. |
+| 모델 다운로드 중단 | 네트워크와 여유 공간을 확인하고 설치 명령을 다시 실행합니다. 패키지 설치가 끝났다면 아래 모델 준비 명령만 실행할 수도 있습니다. |
+| 모델 식별값 불일치 | 출력값과 팀 기준을 비교합니다. 모델 태그가 바뀌었다면 팀이 검증한 뒤 기준값을 갱신합니다. |
+| 서버 시작 또는 추론 실패 | `ai/models/ollama/server.log`를 로컬에서 확인합니다. 로그와 기업 자료를 공개 저장소에 올리지 마세요. |
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\download_models.ps1
+```
+
+## 설치 로직의 단위 테스트
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests/unit -p test_local_ai.py
+```

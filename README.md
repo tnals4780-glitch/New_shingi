@@ -6,6 +6,22 @@ WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, �
 - 브랜치 목록 — https://github.com/nabarou-crypto/WI-sync/branches
 - Pull Requests — https://github.com/nabarou-crypto/WI-sync/pulls
 
+## 팀원용 로컬 AI 빠른 시작 · Windows
+
+저장소를 내려받은 뒤 `WI-sync` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3 4B 모델에 약 2.5GB의 공간이 필요합니다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+`Setup OK`를 확인한 뒤 개발할 때마다 아래 명령으로 프로젝트 전용 Ollama 서버를 실행합니다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+```
+
+서버 주소는 `http://127.0.0.1:11435`입니다. 종료하려면 Ctrl+C를 누르세요. [설치 과정과 오류 해결](scripts/README.md)에서 자세한 내용을 확인할 수 있습니다.
+
 **`main`에 반영하려면 담당 브랜치에 푸시한 뒤 Pull Request(PR)를 만드세요.** 필수 리뷰 승인은 0건입니다. 병합 권한이 있으면 본인이 만든 PR도 직접 병합할 수 있습니다.
 
 처음 참여하는 팀원은 GitHub 공동 작업자 초대를 수락해야 담당 브랜치에 변경 사항을 올릴 수 있습니다.
