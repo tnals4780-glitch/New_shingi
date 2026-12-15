@@ -1,6 +1,6 @@
 # 웹 API 정리
 
-프론트엔드가 사용하는 API와 화면에서 주의할 점을 정리합니다. 2026-12-15 기준 `feature/backend`(cb98863), `feature/database`(2ea8120), `feature/ai`(6f70d78)의 코드를 읽고 작성했습니다. 서버를 실행해 응답을 확인하지는 않았습니다.
+프론트엔드 API 계약 v1.0입니다. 2026-12-15 기준 `feature/frontend`(a2de3e6)의 대시보드 호출과 `feature/backend`(cb98863)의 FastAPI 라우트를 대조했습니다. HTTP 메서드와 경로 템플릿 기준 23개 API가 일치합니다. 요청과 응답은 연동 브랜치의 소스와 대조했습니다. 실행 결과는 [연동 진행 상황](BACKEND_INTEGRATION_PROGRESS.md)에 기록합니다.
 
 ## 1. 전체 흐름
 
@@ -18,7 +18,7 @@
 
 ## 2. 공통 규칙
 
-- 모든 주소는 `/api`로 시작합니다. 파일 업로드는 `multipart/form-data`, 나머지 요청은 JSON입니다.
+- 모든 주소는 `/api`로 시작합니다. 파일 업로드는 `multipart/form-data`를 사용합니다. 요청 본문이 필요한 나머지 API는 JSON을 사용합니다.
 - 로그인하면 `wisync_session` 쿠키가 생기고 8시간 뒤 만료됩니다. JS에서 읽을 수 없는 쿠키(HttpOnly)라 토큰을 따로 저장하지 않습니다.
 - 세션은 서버 메모리에 있어서 **서버를 재시작하면 다시 로그인**해야 합니다.
 - 화면과 API는 같은 주소(origin)에서 열어야 합니다. 다른 주소에서 보낸 저장·수정 요청은 403입니다.
@@ -39,31 +39,43 @@
 
 ## 3. API 목록
 
-| 메서드 | 주소 | 하는 일 | 권한 |
-| --- | --- | --- | --- |
-| POST | `/api/login` | 로그인 | 누구나 |
-| POST | `/api/logout` | 로그아웃 | 로그인 |
-| GET | `/api/session` | 현재 로그인한 사람 | 로그인 |
-| POST | `/api/learners` | 교육 담당자·학습자 계정 만들기 | 관리자 |
-| GET | `/api/manuals` | 지침서 목록 | 관리자 |
-| POST | `/api/manuals` | 지침서 업로드 | 관리자 |
-| POST | `/api/manuals/sample` | 예제 지침서 불러오기 | 관리자 |
-| GET | `/api/manuals/{id}` | 지침서 상세(작업 단계 포함) | 관리자 |
-| GET | `/api/manuals/{id}/source` | 원본 파일 받기 | 관리자 |
-| GET | `/api/manuals/{id}/pages/{page}` | 원문 쪽 이미지(PNG, 1쪽부터, PDF만) | 관리자 |
-| POST | `/api/manuals/{id}/photos` | 사진 추가(PNG·JPEG, 16MB) | 관리자 |
-| GET | `/api/manuals/{id}/photos/{name}` | 사진 보기 | 관리자 |
-| PUT | `/api/manuals/{id}/review` | 작업 단계 저장·승인 | 관리자 |
-| POST | `/api/manuals/{id}/generate` | 영상·퀴즈·게임 생성 | 관리자 |
-| GET | `/api/courses` | 강좌 목록 | 로그인(관리자 외에는 게시본만) |
-| GET | `/api/courses/{id}` | 강좌 내용 | 로그인(관리자 외에는 게시본만) |
-| GET | `/api/courses/{id}/video` | 영상(MP4) | 로그인(관리자 외에는 게시본만) |
-| POST | `/api/courses/{id}/publish` | 게시 | 관리자 |
-| POST | `/api/courses/{id}/results/{kind}` | 답안 제출·채점(`quiz` 또는 `game`) | 교육 담당자·학습자 |
-| GET | `/api/results` | 학습 기록(최근 100건) | 로그인(관리자는 전체, 나머지는 본인) |
-| GET | `/api/catalog?q=검색어` | 승인된 교육 검색 | 관리자·교육 담당자 |
-| POST | `/api/publication-requests/{manualId}` | 게시 요청 | 교육 담당자 |
-| GET | `/api/publication-requests` | 게시 요청 목록(최근 100건) | 관리자는 전체, 교육 담당자는 본인 |
+| 메서드 | 주소 | 하는 일 | 권한 | 입력 | 성공 응답 |
+| --- | --- | --- | --- | --- | --- |
+| POST | `/api/login` | 로그인 | 누구나 | JSON: `username`, `password` | 200: `username`, `role` 및 세션 쿠키 |
+| POST | `/api/logout` | 로그아웃 | 로그인 | 없음 | 200: `ok` 및 쿠키 삭제 |
+| GET | `/api/session` | 현재 로그인한 사람 | 로그인 | 없음 | 200: `username`, `role`, `mode` |
+| POST | `/api/learners` | 교육 담당자·학습자 계정 만들기 | 관리자 | JSON: `username`, `password`, `role` | 201: `username` |
+| GET | `/api/manuals` | 지침서 목록 | 관리자 | 없음 | 200: 지침서 요약 배열 |
+| POST | `/api/manuals` | 지침서 업로드 | 관리자 | 폼: `file`, `process`, `version`, 선택적 `previous` | 201: 지침서 상세 |
+| POST | `/api/manuals/sample` | 예제 지침서 불러오기 | 관리자 | 없음 | 201: 지침서 상세 |
+| GET | `/api/manuals/{id}` | 지침서 상세(작업 단계 포함) | 관리자 | 지침서 ID | 200: 지침서 상세 |
+| GET | `/api/manuals/{id}/source` | 원본 파일 받기 | 관리자 | 지침서 ID | 200: 파일 본문 및 다운로드 헤더 |
+| GET | `/api/manuals/{id}/pages/{page}` | 원문 쪽 이미지(PNG, 1쪽부터, PDF만) | 관리자 | 지침서 ID, 페이지 번호 | 200: PNG |
+| POST | `/api/manuals/{id}/photos` | 사진 추가(PNG·JPEG, 16MB) | 관리자 | 지침서 ID, 폼: `file` | 201: `name`, `locator` |
+| GET | `/api/manuals/{id}/photos/{name}` | 사진 보기 | 관리자 | 지침서 ID, 사진 이름 | 200: PNG |
+| PUT | `/api/manuals/{id}/review` | 작업 단계 저장·승인 | 관리자 | 지침서 ID, JSON: `steps`, `revision`, `approve` | 200: 갱신한 지침서 상세 |
+| POST | `/api/manuals/{id}/generate` | 영상·퀴즈·게임 생성 | 관리자 | 지침서 ID, 선택적 JSON: `kind`, `base`, `steps` | 202: 강좌 `id` |
+| GET | `/api/courses` | 강좌 목록 | 로그인(관리자 외에는 게시본만) | 없음 | 200: 강좌 요약 배열 |
+| GET | `/api/courses/{id}` | 강좌 내용 | 로그인(관리자 외에는 게시본만) | 강좌 ID | 200: 강좌 상세와 역할별 `body` |
+| GET | `/api/courses/{id}/video` | 영상(MP4) | 로그인(관리자 외에는 게시본만) | 강좌 ID, 브라우저가 필요시 `Range` 전송 | 200 또는 206: MP4 |
+| POST | `/api/courses/{id}/publish` | 게시 | 관리자 | 강좌 ID | 200: `ok` |
+| POST | `/api/courses/{id}/results/{kind}` | 답안 제출·채점(`quiz` 또는 `game`) | 교육 담당자·학습자 | 강좌 ID, 유형, JSON: `answers` | 200: `score`, `total`, `details` |
+| GET | `/api/results` | 학습 기록(최근 100건) | 로그인(관리자는 전체, 나머지는 본인) | 없음 | 200: 학습 기록 배열 |
+| GET | `/api/catalog?q=검색어` | 승인된 교육 검색 | 관리자·교육 담당자 | 선택적 쿼리 `q` | 200: `id`, `process`, `version`, `titles`, `course`가 있는 배열 |
+| POST | `/api/publication-requests/{manualId}` | 게시 요청 | 교육 담당자 | 지침서 ID | 201: 등록된 게시 요청 |
+| GET | `/api/publication-requests` | 게시 요청 목록(최근 100건) | 관리자는 전체, 교육 담당자는 본인 | 없음 | 200: 게시 요청 배열 |
+
+## 3-1. 프론트엔드·백엔드 대조 결과
+
+- 대시보드가 호출하는 HTTP 메서드와 경로 템플릿 23개가 `feature/backend`의 FastAPI 라우트와 일치합니다. `{id}`는 URL에 따라 지침서 ID 또는 강좌 ID입니다. 서버 코드의 매개변수 이름이 달라도 URL의 같은 위치에 전달합니다.
+- `GET /api/manuals/{id}/source`는 화면의 원본 파일 링크가 호출합니다. JSON 응답이 아니라 파일 응답입니다. PDF 원문 페이지와 작업 사진 조회도 화면의 이미지 `src`에서 직접 요청합니다.
+- `POST /api/manuals/{id}/generate`는 전체 생성을 요청할 때 본문 없이, 개별 생성 때 `kind`를 보내고, 기존 강좌에서 재생성할 때 `kind`, `base`, 선택적 `steps`를 JSON으로 보냅니다. FastAPI의 선택 입력과 대응합니다.
+- `POST /api/publication-requests/{manualId}`는 교육 담당자의 게시 요청을 등록합니다. 별도의 요청 승인 API는 없습니다. 관리자는 목록에서 해당 지침서를 열고 `PUT /api/manuals/{id}/review`로 원문 검수와 승인을 진행합니다.
+- ZIP 내보내기, 자막만 수정, 계정 목록·삭제·암호 재설정은 현재 계약에 없는 기능입니다. 구현이 완료된 API로 안내하지 않습니다.
+
+### 데이터베이스 범위
+
+교육 지침서·강좌·학습 기록을 저장하는 `feature/backend` 구현은 SQLite를 사용합니다. 사원·로그인 계정·서비스 권한의 PostgreSQL 모듈은 별도 범위이며, 이 대시보드 인증과 합쳐졌다고 간주하지 않습니다. 두 영역을 연결하거나 교육 데이터를 PostgreSQL로 이전하는 결정은 별도 설계와 마이그레이션 검토가 필요합니다.
 
 ## 4. 주요 API 자세히
 
@@ -138,7 +150,8 @@
 
 **POST /api/manuals/{id}/generate**: 승인된 지침서만 가능
 
-- 세 가지 모두 생성: `{}`
+- 세 가지 모두 생성: 본문 생략 또는 `{}`
+- 하나만 생성: `{ "kind": "quiz" }`
 - 하나만 다시 생성: `{ "kind": "quiz", "base": "기존 강좌 id", "steps": [2, 3] }`
 - `kind`는 `video`·`quiz`·`game`, `steps`는 사용할 단계 번호(1부터)입니다.
 
@@ -191,7 +204,7 @@
 **먼저 정할 것**
 1. **보관할지, 삭제할지.** 시제품은 다운로드하면 삭제하고 24시간 뒤 자동 삭제하는 방식입니다. 현재 코드는 원본 파일, 작업 단계, 영상, 학습 기록을 모두 서버에 보관합니다. 처리 방식을 정해야 합니다.
 2. **다운로드.** `feature/docs`의 요구사항에는 "단일 HTML 내보내기"(FR-AD-008)가 있지만 API는 아직 없습니다. 구현 시기와 형식(단일 HTML 또는 zip)을 정해야 합니다.
-3. **DB.** 문서의 공식 DB는 PostgreSQL인데 코드는 SQLite를 씁니다. 전환 시기를 정해야 합니다.
+3. **DB 연결 범위.** 교육 데이터는 현재 SQLite이고 사원·로그인 계정·권한 PostgreSQL은 별도 모듈입니다. 이 대시보드 인증과 연결할지, 교육 데이터를 이전할지는 별도 결정과 마이그레이션 검토가 필요합니다.
 
 **그다음 정할 것**
 
