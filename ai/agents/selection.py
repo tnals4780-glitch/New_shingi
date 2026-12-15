@@ -2,7 +2,9 @@ from hashlib import sha256
 from pathlib import Path
 from random import SystemRandom
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field, create_model
 
 from ai.document.extract import InputError
 
@@ -19,9 +21,16 @@ def select(kind, steps, allowed, default, minimum, maximum, model, requested):
     mode = 'reviewer' if requested is not None else 'rules'
     ids = requested if requested is not None else default
     if requested is None and model:
+        if len(allowed) < minimum:
+            raise InputError(f'{kind}: 승인된 작업 단계가 부족합니다.')
         rows = [{'id': i, 'title': step['title'], 'ordered': step['ordered']}
-                for i, step in enumerate(steps, 1)]
-        ids = model.run(prompt, {'steps': rows, 'allowed_ids': allowed}, Plan).steps
+                for i, step in enumerate(steps, 1) if i in allowed]
+        # Restrict generation itself, then independently check the returned order below.
+        plan = create_model(
+            'AllowedPlan', __base__=Plan,
+            steps=(list[Literal[*allowed]], Field(min_length=minimum, max_length=min(maximum, len(allowed), 32))),
+        )
+        ids = model.run(prompt, {'steps': rows, 'allowed_ids': allowed}, plan).steps
         mode = 'local'
     if (not minimum <= len(ids) <= maximum or ids != sorted(set(ids))
             or any(i not in allowed for i in ids)):

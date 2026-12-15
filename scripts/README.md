@@ -29,9 +29,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 (Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.name
 ```
 
-기대 출력은 `qwen3:4b`입니다. 프로젝트용 채팅 API는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다. 이 스크립트는 Ollama만 실행합니다. FastAPI 서비스와 PostgreSQL은 별도 개발 범위입니다.
+기대 출력은 `qwen3:4b`입니다. 프로젝트용 Ollama 주소는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다.
 
-기존 콘텐츠 생성기는 `LocalModel(11435, "qwen3:4b")`로 연결할 수 있습니다. 영상 파일 렌더링에 사용하는 FFmpeg와 선택 사항인 Piper 음성 도구는 이 설치 범위에 포함되지 않습니다.
+SQL 없이 [FastAPI 연결 및 콘텐츠 생성](../backend/README.md)을 시험하려면 Ollama를 켜 둔 채 다른 터미널에서 다음 명령을 실행하고 [Swagger UI](http://127.0.0.1:8000/docs)를 엽니다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
+```
+
+게임·퀴즈·영상 장면 생성기에 [공통 클라이언트](../ai/llm/README.md) `OllamaClient()`를 전달하면 프로젝트 서버로 연결됩니다. 영상 파일 렌더링에 사용하는 FFmpeg와 선택 사항인 Piper 음성 도구는 이 설치 범위에 포함되지 않습니다.
 
 ## 문제가 생기면
 
