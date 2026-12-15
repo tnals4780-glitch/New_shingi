@@ -1,0 +1,215 @@
+import io
+import os
+import secrets
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import fitz
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from ai.document.extract import InputError
+from backend.app.main import create_app
+
+
+class TrainingFlow(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.admin_password = secrets.token_urlsafe(24)
+        self.member_password = secrets.token_urlsafe(24)
+        env = patch.dict(os.environ, {'WISYNC_DATA_DIR': self.directory.name,
+                                     'WISYNC_ADMIN_PASSWORD': self.admin_password,
+                                     'WISYNC_MODEL': '', 'WISYNC_PIPER': '', 'WISYNC_VOICE_MODEL': '',
+                                     'WISYNC_SECURE_COOKIE': '', 'WISYNC_ORIGIN': 'http://testserver'})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self.directory.cleanup)
+        self.client = self.enterContext(TestClient(create_app()))
+        self.assertEqual(self.client.post('/api/login', json={
+            'username':'admin', 'password':self.admin_password}).status_code, 200)
+
+    def fixture(self):
+        response = self.client.post('/api/manuals/sample')
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def approval(self, doc, expected=200):
+        result = self.client.put(f'/api/manuals/{doc["id"]}/review',
+                                 json={'steps':doc['outline'], 'revision':doc['revision'], 'approve':True})
+        self.assertEqual(result.status_code, expected, result.text)
+        return result.json()
+
+    def test_pdf_and_extraction_failure_and_review(self):
+        src = fitz.open()
+        page = src.new_page()
+        page.insert_text((60,60),'1. Lay cards on a desk; Tool: paper tray\n2. Sort cards by color')
+        jpeg = io.BytesIO()
+        Image.new('RGB', (80, 80), 'blue').save(jpeg, format='PNG')
+        page.insert_image(fitz.Rect(60,90,180,210), stream=jpeg.getvalue())
+        content = src.tobytes()
+        src.close()
+        result = self.client.post('/api/manuals', data={'process':'PDF sample','version':'1'},
+                                  files={'file':('work.pdf',content,'application/pdf')})
+        self.assertEqual(result.status_code, 201, result.text)
+        doc = result.json()
+        self.assertEqual(doc['outline'][0]['locator'], 'PDF 1쪽')
+        self.assertTrue(doc['assets'])
+        manual_id = doc['id']
+        doc['outline'][0]['image'] = doc['assets'][0]['name']
+        doc['outline'][0]['roi'] = [.1,.1,.5,.5]
+        approved = self.approval(doc)
+        self.assertEqual(approved['outline'][0]['roi'], [.1,.1,.5,.5])
+        self.assertEqual(self.client.get(f'/api/manuals/{manual_id}/source').content, content)
+        preview = self.client.get(f'/api/manuals/{manual_id}/pages/1')
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.content.startswith(b'\x89PNG'))
+        self.assertEqual(self.client.get(f'/api/manuals/{manual_id}/photos/{doc["assets"][0]["name"]}').status_code,200)
+        doc['outline'][0]['spec'] = '23 Nm'
+        self.approval(doc, 422)
+        scan = fitz.open()
+        scan.new_page()
+        content = scan.tobytes()
+        scan.close()
+        result = self.client.post('/api/manuals', data={'process':'Blank scan','version':'1'},
+                                  files={'file':('scan.pdf',content,'application/pdf')})
+        self.assertEqual(result.json()['status'], 'unreadable')
+
+    def test_missing_unit_and_origin(self):
+        doc = self.client.post('/api/manuals', data={'process':'Missing test','version':'1'},
+                               files={'file':('work.md',b'1. Prepare fixture; Torque: 10\n2. Record result','text/plain')}).json()
+        self.assertTrue(doc['outline'][0]['issues'])
+        doc['outline'][0]['issues'] = []
+        self.approval(doc, 422)
+        self.assertEqual(self.client.post('/api/manuals/sample', headers={'Origin':'https://outside.invalid'}).status_code,403)
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'local video tools required')
+    def test_mp4_learning_permissions_and_revision(self):
+        doc = self.fixture()
+        did = doc['id']
+        self.assertEqual(self.client.post(f'/api/manuals/{did}/generate').status_code,422)
+        self.approval(doc)
+        key = self.client.post(f'/api/manuals/{did}/generate').json()['id']
+        for _ in range(140):
+            course = self.client.get(f'/api/courses/{key}').json()
+            if course['status'] != 'generating':
+                break
+            time.sleep(.25)
+        self.assertEqual(course['status'], 'review', course)
+        video = Path(self.directory.name)/'media'/key/'lesson.mp4'
+        raw = subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type',
+                                       '-of','csv=p=0',str(video)], text=True)
+        self.assertEqual(set(raw.split()), {'audio','video'})
+        clip = self.client.get(f'/api/courses/{key}/video', headers={'Range':'bytes=0-63'})
+        self.assertEqual(clip.status_code,206)
+        self.assertEqual(len(clip.content),64)
+        self.assertEqual(self.client.post('/api/learners',json={'username':'learner',
+                                                               'password':self.member_password}).status_code,201)
+        worker = TestClient(self.client.app)
+        self.assertEqual(worker.post('/api/login',json={'username':'learner',
+                                                        'password':self.member_password}).status_code,200)
+        self.assertEqual(worker.get(f'/api/courses/{key}/video').status_code,404)
+        self.assertEqual(worker.get(f'/api/manuals/{did}/source').status_code,403)
+        self.assertEqual(worker.post(f'/api/courses/{key}/publish').status_code,403)
+        self.assertEqual(self.client.post(f'/api/courses/{key}/publish').status_code,200)
+        public_course = worker.get(f'/api/courses/{key}').json()
+        self.assertNotIn('order',public_course['body'])
+        self.assertNotIn('correct',public_course['body']['quiz'][0])
+        self.assertEqual(worker.get(f'/api/courses/{key}/video').status_code,200)
+        quiz = course['body']['quiz']
+        wrong = [(q['correct'] + 1) % len(q['choices']) for q in quiz]
+        answer = worker.post(f'/api/courses/{key}/results/quiz', json={'answers':wrong}).json()
+        self.assertEqual(answer['score'],0)
+        self.assertTrue(all(r['step'] for r in answer['details']))
+        game = worker.post(f'/api/courses/{key}/results/game',
+                           json={'answers':course['body']['order']}).json()
+        self.assertEqual(game['score'],game['total'])
+        self.assertEqual(len(worker.get('/api/results').json()),2)
+        self.assertEqual(len(self.client.get('/api/results').json()),2)
+        new = self.client.post('/api/manuals', data={'process':'Demo','version':'2','previous':did},
+                               files={'file':('new.txt',b'1. Put plain cards on the desk\n2. Count the cards','text/plain')}).json()
+        self.approval(new)
+        self.assertEqual(self.client.get(f'/api/courses/{key}').json()['status'],'stale')
+        self.assertEqual(worker.get(f'/api/courses/{key}/video').status_code,404)
+        self.assertEqual(len(worker.get('/api/results').json()),2)
+
+    def wait_for_course(self, key):
+        for _ in range(160):
+            course = self.client.get(f'/api/courses/{key}').json()
+            if course['status'] != 'generating':
+                return course
+            time.sleep(.15)
+        self.fail('Content generation timed out')
+
+    def account(self, username, role):
+        payload = {'username': username, 'password':self.member_password}
+        self.assertEqual(self.client.post('/api/learners', json={**payload, 'role': role}).status_code, 201)
+        user = TestClient(self.client.app)
+        self.addCleanup(user.close)
+        self.assertEqual(user.post('/api/login', json=payload).status_code, 200)
+        return user
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'local video tool required')
+    def test_educator_request_and_isolated_regeneration(self):
+        doc = self.approval(self.fixture())
+        manual = doc['id']
+        educator = self.account('instructor', 'educator')
+        student = self.account('student', 'learner')
+        self.assertEqual(student.get('/api/catalog').status_code, 403)
+        self.assertEqual(educator.get(f'/api/manuals/{manual}/source').status_code, 403)
+        self.assertEqual(educator.get('/api/catalog?q=교육용').json()[0]['id'], manual)
+        self.assertEqual(educator.get('/api/catalog?q=카드').json()[0]['id'], manual)
+        request = educator.post(f'/api/publication-requests/{manual}').json()
+        self.assertEqual(request['status'], 'pending')
+        self.assertEqual(educator.post(f'/api/publication-requests/{manual}').json()['id'], request['id'])
+
+        key = self.client.post(f'/api/manuals/{manual}/generate').json()['id']
+        original = self.wait_for_course(key)
+        self.assertEqual(original['status'], 'review')
+        self.assertEqual(self.client.post(f'/api/courses/{key}/publish').status_code, 200)
+        self.assertEqual(educator.get('/api/publication-requests').json()[0]['status'], 'fulfilled')
+        self.assertEqual(educator.get('/api/catalog').json()[0]['course'], key)
+        self.assertEqual(educator.get(f'/api/courses/{key}/video').status_code, 200)
+        self.assertNotIn('correct', educator.get(f'/api/courses/{key}').json()['body']['quiz'][0])
+        preview = educator.post(f'/api/courses/{key}/results/game', json={'answers': original['body']['order']})
+        self.assertEqual(preview.json()['score'], preview.json()['total'])
+        self.assertEqual(self.client.get('/api/results').json(), [])
+
+        first_answers = [q['correct'] for q in original['body']['quiz']]
+        first = student.post(f'/api/courses/{key}/results/quiz', json={'answers': first_answers})
+        self.assertEqual(first.json()['score'], len(first_answers))
+        generators = self.client.app.state.training.generators
+        _, previous_quiz = generators['quiz']
+
+        def failed_quiz(*args):
+            raise InputError('퀴즈 입력 확인이 필요합니다.')
+
+        generators['quiz'] = ('test-fail', failed_quiz)
+        url = f'/api/manuals/{manual}/generate'
+        failed = self.client.post(url, json={'kind':'quiz', 'base':key}).json()['id']
+        partial = self.wait_for_course(failed)['body']
+        self.assertEqual(partial['items']['quiz']['status'], 'failed')
+        self.assertEqual(partial['video_asset'], key)
+        self.assertEqual(partial['cards'], original['body']['cards'])
+        self.assertEqual(student.get(f'/api/courses/{key}').status_code, 200)
+        self.assertEqual(self.client.post(f'/api/courses/{failed}/publish').status_code, 422)
+
+        def replacement(steps, model, requested):
+            return previous_quiz(steps, model, requested or [2])
+
+        generators['quiz'] = ('test-replacement', replacement)
+        next_id = self.client.post(url, json={'kind':'quiz', 'base':failed}).json()['id']
+        revised = self.wait_for_course(next_id)['body']
+        self.assertEqual(revised['items']['quiz']['generator'], 'test-replacement')
+        self.assertEqual(revised['items']['quiz']['step_ids'], [2])
+        self.assertEqual(revised['cards'], original['body']['cards'])
+        self.assertEqual(revised['video_asset'], key)
+        self.assertEqual(self.client.post(f'/api/courses/{next_id}/publish').status_code, 200)
+        self.assertEqual(student.get(f'/api/courses/{key}').status_code, 404)
+        self.assertEqual(student.get(f'/api/courses/{next_id}/video').status_code, 200)
+        history = student.get('/api/results').json()
+        self.assertEqual((history[0]['course'], history[0]['score']), (key, len(first_answers)))
