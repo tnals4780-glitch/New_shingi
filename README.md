@@ -77,7 +77,7 @@ if (-not (Test-Path -LiteralPath .env)) {
 
 편집기로 `.env`를 열고 담당 기능에 필요한 항목의 등호 뒤에 값을 입력하세요.
 
-- `OPENAI_API_KEY` — 본인에게 발급된 OpenAI API 키
+- `OPENAI_API_KEY` — OpenAI API 연동 시에만 입력합니다. Ollama에서 로컬 Qwen3 모델을 사용하면 비워 두세요.
 - `DATABASE_URL` — 개인 개발용 또는 팀 공용 PostgreSQL 연결 주소. 공용 DB는 개인별 계정을 사용하세요.
 - `SECRET_KEY` — 개인 개발 환경에서 사용할 비밀키
 - `MQTT_USERNAME`, `MQTT_PASSWORD` — MQTT 브로커 접속 계정과 비밀번호
@@ -181,6 +181,16 @@ git pull --ff-only origin main
 다음 작업은 본인 담당 브랜치로 돌아가 3절의 동기화 절차부터 시작합니다.
 
 ## 7. 개발 전 읽을 문서
+
+교육 콘텐츠 관련 폴더와 역할은 정리된 상태입니다. 기능별 구현 여부는 [진행 현황](docs/PROGRESS.md)에서 확인하세요.
+
+| 작업 | 시작 문서 |
+| --- | --- |
+| 공통 모델 호출, 역할별 프롬프트, 평가 | [AI 구성](ai/README.md) |
+| API 요청, 승인 확인, 백그라운드 작업 | [백엔드 구성](backend/README.md) |
+| 미니게임, 교육 영상, 퀴즈 화면 | [프론트엔드 구성](frontend/README.md) |
+
+### 공통 기준
 
 - [AGENTS.md](AGENTS.md) — 프로젝트 공통 개발 규칙
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 폴더 구조와 역할
