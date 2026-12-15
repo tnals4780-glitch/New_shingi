@@ -1,0 +1,7 @@
+WI-Sync synthetic practice: desk training cards
+This sample uses paper cards only.
+
+1. Lay the practice cards on the desk; Tool: paper tray
+2. Match the cards with the same color; Part: practice cards
+3. Place each matching pair in the tray; Condition: same color
+4. Count the pairs on the tray; Caution: keep the pairs together
