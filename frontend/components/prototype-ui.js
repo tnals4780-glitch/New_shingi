@@ -1,0 +1,39 @@
+// 여러 화면에서 같이 쓰는 부품 (머리글, 단계 표시, 회색 자리표시)
+
+// 로그인 후 머리글
+function header() {
+  const c = Store.company || { name: '' }
+  const on = (p) => (location.hash.startsWith('#' + p) ? 'active' : '')
+  return `
+    <header class="topbar">
+      <a href="#/home" class="logo">WI-Sync</a>
+      <span class="role">${c.name}</span>
+      <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download')}">변환 작업</a></nav>
+      <div class="spacer"></div>
+      <span class="me">${c.manager || ''} 님</span>
+      <a href="#/login" class="logout" id="logout">로그아웃</a>
+    </header>`
+}
+
+// 변환 4단계 (업로드 → 내용 확인 → 미리보기 → 다운로드)
+function steps(current) {
+  const list = ['① 매뉴얼 업로드', '② 내용 확인', '③ 미리보기', '④ 다운로드']
+  return `<div class="steps">${list
+    .map((s, i) => `<div class="${i === current ? 'now' : i < current ? 'done' : ''}">${s}</div>`)
+    .join('')}</div>`
+}
+
+// "우리는 보관하지 않아요" 안내 띠
+function noStoreBanner() {
+  return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 결과물은 다운로드 후 삭제돼요. 다운로드하지 않으면 24시간 뒤 자동 삭제돼요.</div>`
+}
+
+function ph(label, cls = '') {
+  return `<div class="ph ${cls}">${label}</div>`
+}
+
+// 로그아웃 버튼 연결 (로그인 후 화면마다 호출)
+function bindLogout() {
+  const el = document.getElementById('logout')
+  if (el) el.onclick = () => { sessionStorage.clear() }
+}

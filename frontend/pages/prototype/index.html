@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WI-Sync 웹 시제품</title>
+  <link rel="stylesheet" href="../../styles/prototype.css" />
+</head>
+<body>
+  <!-- 화면이 그려지는 자리. 주소(#/login 등)가 바뀌면 router.js가 이 안을 바꿔 끼운다. -->
+  <div id="app"></div>
+
+  <!-- 순서 중요: 데이터 → 공통 부품 → 화면들 → 라우터 -->
+  <script src="data.js"></script>
+  <script src="../../components/prototype-ui.js"></script>
+  <script src="screens/index.js"></script>
+  <script src="screens/login.js"></script>
+  <script src="screens/home.js"></script>
+  <script src="screens/upload.js"></script>
+  <script src="screens/review.js"></script>
+  <script src="screens/preview.js"></script>
+  <script src="screens/download.js"></script>
+  <script src="router.js"></script>
+</body>
+</html>
