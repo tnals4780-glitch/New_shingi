@@ -2,6 +2,19 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ai.document.analyze import ReviewStep
+
+
+class PdfAnalysis(BaseModel):
+    status: Literal["draft", "needs_review"]
+    process: str
+    version: str
+    filename: str
+    model: str
+    sections: list[dict[str, str]]
+    outline: list[ReviewStep]
+    warnings: list[str]
+
 
 class RequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
