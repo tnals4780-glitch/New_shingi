@@ -1,8 +1,6 @@
 import re
 from pathlib import Path
 
-import fitz
-
 MAX_PAGES = 80
 MAX_TEXT = 110_000
 MAX_ASSETS = 32
@@ -49,6 +47,12 @@ def extract(name, data):
 
 
 def read_pdf(data):
+    # Text-only workflows and agent validation do not need the PDF runtime.
+    try:
+        import fitz
+    except ImportError as exc:
+        raise InputError('PDF 추출에는 PyMuPDF가 필요합니다. 설치 스크립트를 확인하세요.') from exc
+
     sections, assets = [], []
     seen_images = set()
     try:
