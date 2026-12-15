@@ -1,0 +1,85 @@
+import json
+import sqlite3
+from contextlib import contextmanager
+
+from pathlib import Path
+
+MIGRATIONS = Path(__file__).resolve().parents[3] / 'infra' / 'migrations'
+
+
+def dump(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+class Repository:
+    def __init__(self, path):
+        self.path = path
+        with self.connect() as db:
+            # executescript starts its own transaction. Version and SQL commit together.
+            version = db.execute('PRAGMA user_version').fetchone()[0]
+            for migration in sorted(MIGRATIONS.glob('*.sql')):
+                number = int(migration.name.split('_', 1)[0])
+                if number > version:
+                    db.executescript(
+                        'BEGIN IMMEDIATE;\n' + migration.read_text(encoding='utf-8') +
+                        f'\nPRAGMA user_version = {number};\nCOMMIT;'
+                    )
+            db.execute("UPDATE courses SET status='failed', error='서버가 재시작됐습니다. 다시 생성해 주세요.' WHERE status='generating'")
+
+    @contextmanager
+    def connect(self, write=False):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys = ON')
+        try:
+            if write:
+                db.execute('BEGIN IMMEDIATE')
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def decode(row, keys=()):
+        if not row:
+            return None
+        value = dict(row)
+        for key in keys:
+            value[key] = json.loads(value[key])
+        return value
+
+    def one(self, sql, args=(), keys=()):
+        with self.connect() as db:
+            return self.decode(db.execute(sql, args).fetchone(), keys)
+
+    def many(self, sql, args=(), keys=()):
+        with self.connect() as db:
+            return [self.decode(row, keys) for row in db.execute(sql, args)]
+
+    def manual(self, key):
+        return self.one('SELECT * FROM manuals WHERE id=?', (key,), ('sections', 'outline', 'assets'))
+
+    def search_manuals(self, query):
+        # Label-only catalog for educators. Source files and extracted values stay private.
+        documents = self.many('''
+            SELECT m.id, m.process, m.version, m.outline, c.id AS course
+            FROM manuals m LEFT JOIN courses c ON c.manual=m.id AND c.status='published'
+            WHERE m.status='approved' AND NOT EXISTS (
+                SELECT 1 FROM manuals next WHERE next.family=m.family
+                    AND next.created>m.created AND next.status='approved'
+            ) ORDER BY m.created DESC
+        ''', keys=('outline',))
+        rows = []
+        for document in documents:
+            titles = [step['title'] for step in document.pop('outline')]
+            if not query or any(query in value.casefold() for value in [document['process'], *titles]):
+                rows.append({**document, 'titles': titles})
+        return rows
+
+    def course(self, key):
+        return self.one('''SELECT c.*, m.process, m.version, m.family, m.reviewed, m.mode
+                           FROM courses c JOIN manuals m ON m.id=c.manual WHERE c.id=?''', (key,), ('body',))
+
+    def execute(self, sql, args=()):
+        with self.connect(write=True) as db:
+            return db.execute(sql, args).rowcount
