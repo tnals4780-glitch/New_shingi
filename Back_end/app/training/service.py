@@ -7,6 +7,7 @@ from uuid import uuid4
 from Back_end.app.documents.extract import InputError
 from database.db.training import dump
 from Back_end.app.agents.video.render import render_video
+from Back_end.app.agents.video.resources import LIBRARY, resolve_media
 from Back_end.schemas.training import GameContent, QuizContent, VideoContent
 
 LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,14 @@ class Training:
             snapshot = db.execute('SELECT outline FROM approved_snapshots WHERE manual=? AND revision=?',
                                   (manual['id'], manual['revision'])).fetchone()
             manual = {**manual, 'outline': json.loads(snapshot['outline'])}
+            selected = {}
+            if options.media:
+                if (options.steps != sorted(set(options.steps)) or options.steps[0] < 1
+                        or options.steps[-1] > len(manual['outline'])):
+                    raise InputError('승인된 단계 번호를 원문 순서로 선택해 주세요.')
+                for index, choice in zip(options.steps, options.media.choices):
+                    selected[index] = resolve_media(LIBRARY, options.media.collection,
+                                                    manual['outline'][index-1], choice)
             body = {'schema_version': 1, 'document_version': manual['version'],
                     'outline_revision': manual['revision'], 'mode': manual['mode'], 'items': {},
                     'study_steps': [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
@@ -80,12 +89,14 @@ class Training:
                             body[field] = base['body'][field]
             for kind in kinds:
                 body['items'][kind] = {'status': 'generating', 'step_ids': options.steps or []}
+            if options.media:
+                body['items']['video']['media'] = options.media.model_dump()
             db.execute('INSERT INTO courses (id,manual,revision,status,body,created) VALUES (?,?,?,?,?,?)',
                        (key, manual['id'], manual['revision'], 'generating', dump(body), time.time()))
-        self.executor.submit(self.produce, key, manual, body, kinds, options.steps)
+        self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected)
         return key
 
-    def produce(self, key, manual, body, kinds, requested):
+    def produce(self, key, manual, body, kinds, requested, selected=None):
         for kind in kinds:
             if self.repo.one('SELECT status FROM courses WHERE id=?', (key,))['status'] != 'generating':
                 return
@@ -97,10 +108,11 @@ class Training:
                     manual['outline'], self.model if manual['mode'] == 'local' else None, requested)
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
-                    voice = render_video(self.files, key, manual, clean['scenes'], self.renderer)
+                    voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
+                                         media=selected, windows_voice=bool(selected))
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
-                body['items'][kind] = {'status': 'ready', 'generator': version,
+                body['items'][kind] = {**body['items'][kind], 'status': 'ready', 'generator': version,
                                        'prompt': prompt_version, 'step_ids': ids}
             except Exception as exc:
                 if kind == 'video':

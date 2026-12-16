@@ -1,0 +1,80 @@
+{
+  "pdf": {
+    "input": {
+      "lines": [
+        {
+          "id": 4,
+          "text": "작성일 2026-01-01"
+        },
+        {
+          "id": 5,
+          "text": "1. 카드 준비"
+        },
+        {
+          "id": 6,
+          "text": "2. 덮개 확인"
+        },
+        {
+          "id": 7,
+          "text": "부품: AB_12; 주의: 표면 손상 금지"
+        },
+        {
+          "id": 8,
+          "text": "DOC-12 Rev.3"
+        }
+      ]
+    },
+    "expected": {
+      "steps": [
+        {
+          "first": 5,
+          "last": 5,
+          "facts": null
+        },
+        {
+          "first": 6,
+          "last": 7,
+          "facts": {
+            "title": "덮개 확인",
+            "part": "AB_12",
+            "caution": "표면 손상 금지"
+          }
+        }
+      ]
+    }
+  },
+  "text": {
+    "input": {
+      "sources": [
+        {
+          "locator": "줄 3",
+          "text": "1. 상자 준비"
+        },
+        {
+          "locator": "줄 4",
+          "text": "2. 덮개 검사; 부품: AB_12; 공구: 자"
+        }
+      ]
+    },
+    "expected": {
+      "steps": [
+        {
+          "title": "상자 준비",
+          "detail": "상자 준비",
+          "locator": "줄 3",
+          "quote": "1. 상자 준비",
+          "ordered": true
+        },
+        {
+          "title": "덮개 검사",
+          "detail": "덮개 검사",
+          "part": "AB_12",
+          "tool": "자",
+          "locator": "줄 4",
+          "quote": "2. 덮개 검사; 부품: AB_12; 공구: 자",
+          "ordered": true
+        }
+      ]
+    }
+  }
+}

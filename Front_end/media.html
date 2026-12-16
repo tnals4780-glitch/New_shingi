@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WI-sync · 미디어 작업실</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#182d40;font:15px/1.55 "Malgun Gothic",sans-serif}
+header{background:#132d42;color:white;padding:22px 5%;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:21px;letter-spacing:-.6px}header a{color:#a7efdc}
+main{max-width:1260px;margin:32px auto;padding:0 4%;display:grid;grid-template-columns:minmax(295px,360px) 1fr;gap:28px}
+form,article{background:white;border-radius:16px;border:1px solid #dce4ea;padding:20px}
+form{align-self:start}h1,h2{font-size:22px;margin:0 0 14px}p,small{color:#506477}label{display:block;font-weight:bold;margin-bottom:14px}
+input,select,textarea,button,a{font:inherit}input,select,textarea{width:100%;border:1px solid #b9cad7;border-radius:8px;padding:10px;margin-top:5px;color:inherit}
+textarea{resize:vertical}button{background:#087666;color:white;border:0;padding:11px 16px;border-radius:9px;cursor:pointer;font-weight:bold}
+button:disabled{opacity:.55}form button{width:100%}section button{float:right;background:#e2ebef;color:#20455a;padding:7px 14px}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:16px}article{overflow-wrap:anywhere}
+img,audio{display:block;width:100%;margin:14px 0;border-radius:10px}article a{color:#076857}#status{min-height:24px;color:#07594c}
+@media(max-width:760px){main{grid-template-columns:1fr}header b{font-size:17px}}
+#movie{grid-column:1/-1;min-width:0}
+#movie article{background:#f5f9fb;margin:12px 0}
+#movie button{width:auto;margin-right:8px}
+#movie video{width:100%;max-width:960px;display:block;margin:16px auto}
+#movie a{color:#076857;font-weight:bold}
+#movie select{max-width:100%}
+#movie .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+#movie .remove{float:right;background:#466079;padding:6px 12px}
+header a{margin-left:12px}
+</style>
+<header><b>WI-sync　/　미디어 작업실</b><nav><a href="#movie">영상 만들기</a><a href="/docs">API 문서</a></nav></header>
+<main>
+<form id="maker">
+<h1>자료 만들기</h1>
+<label>프로젝트 · 개정<input required maxlength="80" name="collection" value="색상 분류 실습 A"></label>
+<label>작업 위치<input required maxlength="120" name="locator" value="예시 1쪽 1행"></label>
+<label>자료 종류<select name="kind"><option value="image">AI 일러스트</option><option value="voice">한국어 내레이션</option><option value="effect">완료 효과음</option><option value="music">반복 배경음</option></select></label>
+<label>등록 방식<select id="mode"><option value="generate">로컬 생성</option><option value="upload">내 파일 등록</option></select></label>
+<label id="description"><span id="caption">이미지 설명</span><textarea rows="4" maxlength="400" name="text">밝은 책상 위에 놓인 빨강, 노랑, 파랑 카드와 나무 트레이, 깔끔한 교육용 일러스트</textarea></label>
+<label id="upload" hidden>PNG · JPG · WebP 또는 WAV (16 MiB 이하)<input type="file" name="file"></label>
+<button id="submit">만들기</button>
+<div id="status" role="status"></div>
+<small>자료는 이 PC에 저장됩니다. AI 그림은 교육용 초안입니다. 실제 작업 기준은 원본과 대조하세요.</small>
+</form>
+<section><button id="refresh">새로고침</button><h2>프로젝트 자료</h2>
+<p>작업 위치가 같은 자료는 미리보기에 함께 표시됩니다.</p>
+<div id="grid"></div></section>
+<form id="movie">
+<h2>교육 영상 만들기</h2>
+<p>위에서 선택한 프로젝트의 자료를 사용합니다. 작업 위치가 일치하는 이미지와 음성을 선택하세요. 음성을 선택하지 않으면 제목과 자막을 읽습니다.</p>
+<div id="scenes"></div>
+<button type="button" id="addScene">장면 추가</button>
+<button id="export">MP4 만들기</button>
+<p role="status" id="renderStatus"></p>
+<div id="result" hidden><video controls playsinline></video><a download="WI-sync-lesson.mp4">MP4 내려받기</a></div>
+</form>
+</main>
+<script>
+const el=id=>document.getElementById(id), form=el('maker'), f=form.elements
+const names={image:'이미지',voice:'음성',effect:'효과음',music:'배경음'}
+const examples={image:f.text.value,voice:'빨간색과 파란색 카드를 색깔에 맞게 분류해 주세요.'}
+let previous='image'
+function sync(){
+ examples[previous]=f.text.value
+ previous=f.kind.value
+ f.text.value=examples[previous]||''
+ el('caption').textContent=previous==='voice'?'한국어 음성 대본':'이미지 설명'
+ const upload=el('mode').value==='upload'
+ el('upload').hidden=!upload
+ f.file.required=upload
+ f.file.accept=f.kind.value==='image'?'.jpg,.jpeg,.png,.webp':'.wav'
+ el('description').hidden=upload||['effect','music'].includes(f.kind.value)
+ f.text.required=!el('description').hidden
+ el('submit').textContent=upload?'등록하기':'만들기'
+}
+el('mode').onchange=f.kind.onchange=sync
+async function refresh(){
+ const project=f.collection.value.trim(), grid=el('grid')
+ grid.textContent='불러오는 중…'
+ try{
+ const res=await fetch('/api/media/list?collection='+encodeURIComponent(project))
+ if(!res.ok)throw Error()
+ const items=await res.json()
+ if(project!==f.collection.value.trim())return
+ library=items
+ for(const row of el('scenes').children) options(row)
+ grid.textContent=items.length?'':'등록된 자료가 없습니다.'
+ for(const item of items){
+ const card=document.createElement('article'), label=document.createElement('strong'), origin=document.createElement('small')
+ label.textContent=names[item.kind]+' · '+item.locator
+ origin.textContent=item.origin+' · 검수 전'
+ const player=document.createElement(item.kind==='image'?'img':'audio')
+ player.src=item.url
+ player.alt=label.textContent
+ player.controls=true
+ player.preload='none'
+ player.loop=item.kind==='music'
+ const link=document.createElement('a')
+ link.href=item.url;link.download=item.id+item.url.slice(-4);link.textContent='파일 내려받기'
+ card.append(label,document.createElement('br'),origin,player,link);grid.append(card)
+ }
+ }catch{grid.textContent='목록을 불러오지 못했습니다.'}
+}
+el('refresh').onclick=f.collection.onchange=refresh
+form.onsubmit=async e=>{
+ e.preventDefault()
+ const data=new FormData(form), mode=el('mode').value, message=el('status')
+ const opts={method:'POST',body:data}
+ if(mode==='generate'){
+ data.delete('file')
+ opts.headers={'Content-Type':'application/json'}
+ opts.body=JSON.stringify({...Object.fromEntries(data),seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1})
+ }
+ el('submit').disabled=true;message.textContent='처리 중입니다. 이 창을 유지하세요.'
+ try{
+ const res=await fetch('/api/media/'+mode,opts), body=await res.json()
+ message.textContent=res.ok?'로컬 저장 완료':body.detail
+ if(res.ok)await refresh()
+ }catch{message.textContent='로컬 서버 연결을 확인하세요.'}
+ finally{el('submit').disabled=false}
+}
+let library=[]
+function options(row){
+ const loc=row.querySelector('[name=locator]').value.trim()
+ for(const kind of ['image','voice']){
+  const select=row.querySelector('[name='+kind+']'), current=select.value
+  select.replaceChildren(new Option(kind==='image'?'이미지 없이':'자동 음성 합성',''))
+  for(const item of library.filter(x=>x.locator===loc && x.kind===kind)){
+   select.add(new Option(item.origin+' · '+item.id.slice(0,8),item.id))
+  }
+  select.value=current
+  if(select.selectedIndex<0)select.selectedIndex=0
+  select.onchange=()=>{
+   const player=select.parentElement.querySelector('img,audio')
+   const match=library.find(x=>x.id===select.value)
+   player.hidden=!match
+   if(match) player.src=match.url
+   else player.removeAttribute('src')
+  }
+  select.onchange()
+ }
+}
+function addScene(){
+ const list=el('scenes')
+ if(list.children.length>=12)return
+ const row=document.createElement('article')
+ row.innerHTML='<button type="button" class="remove">제외</button><h3>장면</h3><div class="pair"><label>작업 위치<input name="locator" maxlength="120" required></label><label>장면 제목<input name="title" maxlength="70" required></label></div><label>화면 자막<textarea name="detail" maxlength="400" required rows="2"></textarea></label><div class="pair"><label>이미지<select name="image"></select><img hidden alt="장면 이미지"></label><label>내레이션<select name="voice"></select><audio controls hidden></audio></label></div>'
+ const loc=row.querySelector('[name=locator]')
+ loc.value=f.locator.value
+ loc.oninput=()=>options(row)
+ row.querySelector('button').onclick=()=>{if(list.children.length>1){row.remove();renumber()}}
+ list.append(row);options(row);renumber()
+}
+function renumber(){
+ const list=[...el('scenes').children]
+ list.forEach((row,i)=>{row.querySelector('h3').textContent='장면 '+(i+1);row.querySelector('button').hidden=list.length===1})
+ el('addScene').disabled=list.length>=12
+}
+el('addScene').onclick=addScene
+el('movie').onsubmit=async e=>{
+ e.preventDefault()
+ const msg=el('renderStatus'), collection=f.collection.value.trim()
+ if(!collection){msg.textContent='프로젝트 이름을 입력하세요.';return}
+ const scenes=[...el('scenes').children].map(row=>Object.fromEntries(
+  [...row.querySelectorAll('[name]')].map(x=>[x.name,x.value.trim()||null])))
+ el('export').disabled=true;msg.textContent='장면과 음성을 합치는 중입니다…'
+ try{
+  const r=await fetch('/api/media/video',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({collection,scenes})})
+  const data=await r.json()
+  if(!r.ok){msg.textContent=data.detail;return}
+  el('result').hidden=false
+  el('result').querySelector('video').src=data.url
+  el('result').querySelector('a').href=data.url
+  msg.textContent=data.scenes+'개 장면의 검수용 영상이 완성됐습니다. 자막과 음성을 대조하세요.'
+ }catch{msg.textContent='서버와 연결할 수 없습니다.'}
+ finally{el('export').disabled=false}
+}
+addScene();sync();refresh()
+</script>
+</html>
