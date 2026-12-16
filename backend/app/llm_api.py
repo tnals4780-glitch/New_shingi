@@ -8,15 +8,18 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ai.llm.local import LocalModelError, OllamaClient
+from ai.media import ROOT
 from backend.app.routers.llm import router
+from backend.app.routers.media import router as media_router
 
 
 def create_app(client: OllamaClient | None = None) -> FastAPI:
     app = FastAPI(title="WI-sync 로컬 AI", version="1.0",
-                  description="로컬 개발용입니다. 요청과 결과를 저장하거나 게시하지 않습니다.",
+                  description="로컬 개발용입니다. 미디어 라이브러리에 등록한 자료는 로컬에 저장합니다.",
                   redoc_url=None, swagger_ui_parameters={"validatorUrl": None})
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.state.inference = Lock()
+    app.state.media_root = ROOT / 'data/private/media'
     app.state.llm = client or OllamaClient(
         port=int(os.getenv("WISYNC_MODEL_PORT") or 11435),
         model=os.getenv("WISYNC_MODEL") or "qwen3:4b",
@@ -44,6 +47,7 @@ def create_app(client: OllamaClient | None = None) -> FastAPI:
         return JSONResponse({"detail": str(exc)}, status_code=status)
 
     app.include_router(router)
+    app.include_router(media_router)
     return app
 
 

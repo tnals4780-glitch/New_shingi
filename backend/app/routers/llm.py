@@ -1,28 +1,19 @@
-from contextlib import contextmanager
 from typing import Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from ai.agents.registry import resolve
+from ai.agents.review import review
 from ai.document.analyze import analyze_pdf
 from ai.document.extract import InputError, MAX_PAGES
+from backend.app.inference import inference
+from backend.app.routers.media import list_media
 from backend.schemas.llm import ChatReply, ChatRequest, ModelHealth, PdfAnalysis, PreviewReply, PreviewRequest
+from backend.schemas.llm import ReviewReply, ReviewRequest
 
 router = APIRouter(prefix="/api/llm", tags=["로컬 AI"])
 MAX_PDF = 16 * 1024 * 1024
 SYSTEM = "한국어로 간결하게 답하세요. 작업 기준은 추측하지 말고 근거가 부족하면 확인이 필요하다고 알려 주세요."
-
-
-@contextmanager
-def inference(request: Request):
-    # Keep health checks responsive without building an unbounded GPU queue.
-    lock = request.app.state.inference
-    if not lock.acquire(blocking=False):
-        raise HTTPException(429, detail="다른 생성 요청을 처리 중입니다. 잠시 후 다시 시도하세요.")
-    try:
-        yield request.app.state.llm
-    finally:
-        lock.release()
 
 
 @router.get("/health", summary="Ollama 연결 및 모델 설치 확인")
@@ -37,6 +28,16 @@ def chat(body: ChatRequest, request: Request) -> ChatReply:
     with inference(request) as client:
         answer = client.chat(SYSTEM, body.message)
     return ChatReply(model=client.model, answer=answer)
+
+
+@router.post("/review", summary="교육 초안 한 단계와 원문 비교")
+def review_draft(body: ReviewRequest, request: Request) -> ReviewReply:
+    """검토 사유를 반환합니다. 미탐지 결과도 승인을 의미하지 않으며 저장하거나 게시하지 않습니다."""
+    with inference(request) as client:
+        issues = review(body.source, body.draft, client)
+    return ReviewReply(**body.model_dump(), issues=issues,
+                       model=client.model if body.source != body.draft else None,
+                       status="needs_review" if issues else "no_issue_detected")
 
 
 @router.post("/analyze", summary="PDF 작업지침서에서 원문 근거와 작업 단계 추출")
@@ -74,4 +75,10 @@ def preview(kind: Literal["game", "quiz", "video"], body: PreviewRequest, reques
             result, ids, version = generate([step.model_dump() for step in body.steps], client)
     except InputError as exc:
         raise HTTPException(422, detail=str(exc)) from None
+    if body.collection:
+        assets = list_media(request.app.state.media_root, body.collection)
+        for item in result[{"game": "cards", "quiz": "quiz", "video": "scenes"}[kind]]:
+            step_id = item["step"] if kind == "quiz" else item["id"]
+            locator = body.steps[step_id - 1].locator
+            item["media"] = [asset for asset in assets if asset["locator"] == locator]
     return PreviewReply(model=client.model, kind=kind, step_ids=ids, prompt_version=version, result=result)

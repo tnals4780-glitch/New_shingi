@@ -20,6 +20,11 @@ def has_technical_data(text: str) -> bool:
     return bool(_LABEL.search(text) or _TORQUE.search(text))
 
 
+def is_field_line(text: str) -> bool:
+    fragments = [s.strip() for s in re.split(r"[;；|]", text) if s.strip()]
+    return bool(fragments) and all(_LABEL.match(s) for s in fragments)
+
+
 def verified_fields(quote: str, facts, issues: list[str]) -> dict[str, str | None]:
     """Prefer explicit labels. A value under another label is not supporting evidence."""
     labels = defaultdict(set)

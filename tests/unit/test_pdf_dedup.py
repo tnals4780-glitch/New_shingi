@@ -11,6 +11,57 @@ def analyze_pages(client, *pages):
 
 
 class PdfDedupTests(unittest.TestCase):
+    def test_reversed_end_can_only_recover_with_adjacent_field(self):
+        client = Mock()
+        client.run.return_value = Candidates(steps=[
+            {"first": 2, "last": 1, "facts": None}, {"first": 3, "last": 3, "facts": None}
+        ])
+        _, steps, warnings = analyze_pages(client, "문서명\n1. 라벨 확인\n공구: 확대경")
+        self.assertEqual([(s.locator, s.tool) for s in steps], [("PDF 1쪽 2-3행", "확대경")])
+        self.assertTrue(any("복원" in message for message in warnings))
+        _, steps, _ = analyze_pages(client, "문서명\n1. 라벨 확인\n2. 품목 확인")
+        self.assertEqual([s.locator for s in steps], ["PDF 1쪽 3행"])
+
+    def test_separate_attributes_keep_numbered_step_and_next_operation(self):
+        client = Mock()
+        client.run.return_value = Candidates(steps=[
+            {"first": i, "last": i, "facts": None} for i in range(1, 4)
+        ])
+        text = "1. 라벨 확인\n부품: KX_71; 공구: 확대경; 주의: 표면 손상 금지\n2. 확인 기록"
+        _, steps, _ = analyze_pages(client, text, text)
+        client.run.assert_called_once()
+        self.assertEqual(len(steps), 4)
+        self.assertEqual([s.locator for s in steps], [
+            "PDF 1쪽 1-2행", "PDF 1쪽 3행", "PDF 2쪽 1-2행", "PDF 2쪽 3행"])
+        self.assertEqual((steps[0].part, steps[0].tool, steps[0].caution),
+                         ("KX_71", "확대경", "표면 손상 금지"))
+        self.assertEqual(client.run.return_value.steps[0].last, 1)
+
+    def test_header_is_kept_in_source_but_not_sent_as_work(self):
+        header = "작업지침서 | A\n작성일 | 2026-01-01\n모델명 | 샘플"
+        text = header.replace(" | ", " ") + "\n1. 카드 확인\nTEST-A Rev.1"
+        sources = [{"locator": "PDF 1쪽", "text": text},
+                   {"locator": "PDF 1쪽 1번 표", "text": header}]
+        client = Mock()
+        client.run.return_value = Candidates(steps=[{"first": 4, "last": 4, "facts": None}])
+        with patch("ai.document.analyze.read_pdf", return_value=(sources, [])):
+            sections, steps, _ = analyze_pdf(b"%PDF-test", client)
+        prompt, data, _ = client.run.call_args.args
+        self.assertEqual(prompt.name, "pdf_steps.md")
+        self.assertEqual(data["lines"], [{"id": 4, "text": "1. 카드 확인"}])
+        self.assertEqual(sections[0]["text"], text)
+        self.assertEqual(steps[0].locator, "PDF 1쪽 4행")
+
+    def test_header_with_extra_instruction_is_not_discarded(self):
+        header = "작업지침서 | A\n작성일 | 2026-01-01\n모델명 | 샘플"
+        sources = [{"locator": "PDF 1쪽", "text": header.replace(" | ", " ") + " 1. 카드 확인"},
+                   {"locator": "PDF 1쪽 1번 표", "text": header}]
+        client = Mock()
+        client.run.return_value = Candidates(steps=[])
+        with patch("ai.document.analyze.read_pdf", return_value=(sources, [])):
+            analyze_pdf(b"%PDF-test", client)
+        self.assertIn("카드 확인", client.run.call_args.args[1]["lines"][-1]["text"])
+
     def test_same_prediction_preserves_each_source_and_order_validation(self):
         client = Mock()
         client.run.return_value = Candidates(steps=[{"first": 1, "last": 1, "facts": None}])

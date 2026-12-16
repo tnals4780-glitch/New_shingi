@@ -34,6 +34,21 @@ class ModelHealth(BaseModel):
     model: str
 
 
+class ReviewRequest(RequestBody):
+    locator: str = Field(min_length=1, max_length=120, examples=["실습 1단계"])
+    source: str = Field(min_length=1, max_length=600)
+    draft: str = Field(min_length=1, max_length=600)
+
+
+class ReviewReply(BaseModel):
+    status: Literal["needs_review", "no_issue_detected"]
+    locator: str
+    source: str
+    draft: str
+    issues: list[str]
+    model: str | None
+
+
 class Step(RequestBody):
     title: str = Field(min_length=1, max_length=80)
     detail: str = Field(min_length=1, max_length=600)
@@ -42,12 +57,8 @@ class Step(RequestBody):
 
 
 class PreviewRequest(RequestBody):
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
     steps: Annotated[list[Step], Field(min_length=1, max_length=32)]
-    model_config = ConfigDict(json_schema_extra={"examples": [{"steps": [
-        {"title": "카드 준비", "detail": "종이 카드를 책상에 놓습니다.", "locator": "예시 1쪽 1행", "ordered": True},
-        {"title": "색상 분류", "detail": "같은 색의 카드를 모읍니다.", "locator": "예시 1쪽 2행", "ordered": True},
-        {"title": "수량 확인", "detail": "카드 묶음의 수를 셉니다.", "locator": "예시 1쪽 3행", "ordered": True},
-    ]}]})
 
     @model_validator(mode="after")
     def validate_size(self):

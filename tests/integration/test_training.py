@@ -7,13 +7,14 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai.document.extract import InputError
+from ai.document.analyze import Candidates
 from backend.app.main import create_app
 
 
@@ -38,11 +39,36 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    def test_demo_is_separate_from_evaluation_data(self):
+        doc = self.fixture()
+        self.assertEqual(doc['filename'], 'demo-instruction.txt')
+        self.assertEqual(len(doc['outline']), 4)
+        self.assertNotIn('카드', str(doc['sections']))
+        self.assertEqual(self.approval(doc)['status'], 'approved')
+
     def approval(self, doc, expected=200):
         result = self.client.put(f'/api/manuals/{doc["id"]}/review',
                                  json={'steps':doc['outline'], 'revision':doc['revision'], 'approve':True})
         self.assertEqual(result.status_code, expected, result.text)
         return result.json()
+
+    def test_dashboard_pdf_uses_page_analysis_and_saves_all_steps(self):
+        model = Mock()
+        model.run.return_value = Candidates(steps=[{'first': 1, 'last': 1, 'facts': None}])
+        self.client.app.state.training.model = model
+        with fitz.open() as pdf:
+            for i in range(1, 34):
+                pdf.new_page().insert_text((40, 50), f'{i}. Check card')
+            result = self.client.post('/api/manuals', data={'process':'Cards','version':'1'},
+                                      files={'file':('cards.pdf', pdf.tobytes(), 'application/pdf')})
+        self.assertEqual(result.status_code, 201)
+        doc = result.json()
+        self.assertEqual(model.run.call_count, 33)
+        self.assertEqual(doc['mode'], 'local')
+        self.assertEqual(len(doc['outline']), 33)
+        self.assertEqual(doc['outline'][-1]['locator'], 'PDF 33쪽')
+        self.assertEqual(doc['outline'][-1]['quote'], '33. Check card')
+        self.assertEqual(len(self.approval(doc)['outline']), 33)
 
     def test_pdf_and_extraction_failure_and_review(self):
         src = fitz.open()
@@ -161,8 +187,8 @@ class TrainingFlow(unittest.TestCase):
         student = self.account('student', 'learner')
         self.assertEqual(student.get('/api/catalog').status_code, 403)
         self.assertEqual(educator.get(f'/api/manuals/{manual}/source').status_code, 403)
-        self.assertEqual(educator.get('/api/catalog?q=교육용').json()[0]['id'], manual)
-        self.assertEqual(educator.get('/api/catalog?q=카드').json()[0]['id'], manual)
+        self.assertEqual(educator.get('/api/catalog?q=라벨').json()[0]['id'], manual)
+        self.assertEqual(educator.get('/api/catalog?q=포장').json()[0]['id'], manual)
         request = educator.post(f'/api/publication-requests/{manual}').json()
         self.assertEqual(request['status'], 'pending')
         self.assertEqual(educator.post(f'/api/publication-requests/{manual}').json()['id'], request['id'])
