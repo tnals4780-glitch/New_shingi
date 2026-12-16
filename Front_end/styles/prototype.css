@@ -232,3 +232,6 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 .topbar a, .topbar span { white-space: nowrap; }
 @media (max-width: 767px) { .topbar { padding: 0 12px; gap: 10px; } .topbar .role, .topbar .me { display: none; } .topbar .menu { margin-left: 0; } }
 label select { padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 400; background: #fff; }
+
+/* 서버 연결: 원문 PDF 쪽 그림 (내용 확인 화면 가운데) */
+.page-image { display: block; width: 100%; height: auto; border: 1px solid #e0e0e0; margin: 8px 0; }
