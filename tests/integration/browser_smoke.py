@@ -6,7 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://127.0.0.1:8765'
 sample_password = os.environ['WISYNC_ADMIN_PASSWORD']
-browser_path = os.getenv('WISYNC_CHROMIUM', '/usr/bin/chromium')
+browser_path = os.getenv('WISYNC_CHROMIUM') or None
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=browser_path, args=['--no-sandbox'])
@@ -31,6 +31,16 @@ with sync_playwright() as playwright:
     page.get_by_role('button', name='한 열 배치').click()
     expect(page.locator('html')).to_have_attribute('data-theme', 'blueprint')
     expect(page.locator('body')).to_have_class('layout-compact')
+    # 등록 자체는 성공해도 읽을 수 없는 지침서라면 화면에 추출 실패가 표시되어야 합니다.
+    upload = page.locator('#upload')
+    upload.get_by_label('공정 이름').fill('합성 파일 검증')
+    upload.get_by_label('개정 번호').fill('1')
+    upload.get_by_label('지침서 파일').set_input_files({
+        'name': 'invalid.pdf', 'mimeType': 'application/pdf', 'buffer': b'not a PDF',
+    })
+    upload.get_by_role('button', name='등록하고 정보 추출').click()
+    expect(page.locator('#notice')).to_have_attribute('data-error', 'true')
+    expect(page.locator('#notice')).not_to_contain_text('등록을 완료했습니다.')
     page.get_by_role('button', name='새 합성 예제 불러오기').click()
     page.get_by_role('button', name='원문 대조 완료 · 승인').click()
     page.get_by_role('button', name='영상·퀴즈·게임 생성').click()

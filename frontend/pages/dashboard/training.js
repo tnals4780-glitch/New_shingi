@@ -123,7 +123,12 @@ async function manuals() {
       const document = await api('/manuals', {method:'POST',data:new FormData(event.target)});
       state.document = document;
       await manuals();
-      notify('등록을 완료했습니다. 원문과 추출 결과를 확인해 주세요.');
+      // 서버는 읽을 수 없는 원문도 검수 이력에 남기므로 HTTP 201과 추출 성공을 구분합니다.
+      if (document.status === 'unreadable') {
+        notify(document.error || '등록했지만 원문을 읽을 수 없습니다.', true);
+      } else {
+        notify('등록을 완료했습니다. 원문과 추출 결과를 확인해 주세요.');
+      }
     });
   };
   const upload = $('#upload');
