@@ -1,16 +1,47 @@
 // CVT_REVIEW_01 내용 확인(검수): 확인이 필요한 항목만 원문과 대조해 교육에 쓸 값을 고른다
 // 분류 4가지(값이 다름 · 값이 없음 · 뜻이 애매함 · 이름이 다름)는 접어 두고 개수만 보여 준다.
-let reviewState = { index: 0, done: [], hold: [], choice: null, open: [] }
+// 서버 연결 시(LIVE): 매뉴얼의 작업 단계 중 확인 필요 문구(issues)가 있는 것을 항목으로 만든다.
+//   확인 = 고른 값을 그 단계에 넣고 해당 문구를 지운 뒤 PUT /api/manuals/{id}/review 로 저장.
+//   남은 항목이 없으면 승인(approve)하고 POST /api/manuals/{id}/generate 로 콘텐츠를 만든다.
+function freshReview() {
+  return { index: 0, done: [], hold: [], choice: null, open: [], doc: null, error: '', busy: false }
+}
+let reviewState = freshReview()
+
+// 지금 보여 줄 항목 목록 (가짜 데이터 또는 서버 단계에서 만든 목록)
+function reviewItems() {
+  const doc = reviewState.doc
+  if (!LIVE) return REVIEW_ITEMS
+  if (!doc) return []
+  const list = []
+  doc.outline.forEach((step, stepIndex) => {
+    step.issues.forEach((issue) => {
+      const field = step.spec ? 'spec' : 'detail'
+      const page = (step.locator.match(/(\d+)쪽/) || [])[1]
+      const candidates = [[step[field], field === 'spec' ? '정리한 규격' : '정리한 내용']]
+      if (field === 'detail' && step.quote !== step.detail) candidates.push([step.quote, '원문 문장'])
+      list.push({
+        type: issueType(issue), title: `${stepIndex + 1}단계 · ${step.title}`, page, locator: step.locator,
+        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, field,
+      })
+    })
+  })
+  return list
+}
 
 Pages['/review'] = {
   title: '내용 확인',
   render() {
     const s = reviewState
-    const item = REVIEW_ITEMS[s.index]
-    const left = REVIEW_ITEMS.length - s.done.length - s.hold.length
+    if (LIVE && !s.doc) return loadingReview()
+    const ITEMS = reviewItems()
+    if (!ITEMS.length) return emptyReview()
+    if (s.index >= ITEMS.length) s.index = 0
+    const item = ITEMS[s.index]
+    const left = ITEMS.length - s.done.length - s.hold.length
     const cur = item.type
     const group = (g) => {
-      const items = REVIEW_ITEMS.map((r, i) => [r, i]).filter(([r]) => r.type === g.type)
+      const items = ITEMS.map((r, i) => [r, i]).filter(([r]) => r.type === g.type)
       const open = g.type === cur || s.open.includes(g.type)
       return `
         <li class="group">
@@ -20,8 +51,8 @@ Pages['/review'] = {
           </button>
           ${open ? `<ul class="review-list">${items.map(([r, i]) => `
             <li><button class="item ${i === s.index ? 'sel' : ''} ${s.done.includes(i) ? 'checked' : ''}" data-i="${i}">
-              <div>${s.done.includes(i) ? '✓ ' : s.hold.includes(i) ? '보류 · ' : ''}${r.title}</div>
-              <div class="diff">${r.diff}</div>
+              <div>${s.done.includes(i) ? '✓ ' : s.hold.includes(i) ? '보류 · ' : ''}${esc(r.title)}</div>
+              <div class="diff">${esc(r.diff)}</div>
             </button></li>`).join('')}</ul>` : ''}
         </li>`
     }
@@ -39,26 +70,30 @@ Pages['/review'] = {
         <div class="review">
           <ul class="groups">${REVIEW_GROUPS.map(group).join('')}</ul>
           <section class="card">
-            <strong class="small">원문 ${item.page}쪽</strong>
-            <div class="paper">
+            <strong class="small">${LIVE ? `원문 ${esc(item.locator)}` : `원문 ${item.page}쪽`}</strong>
+            ${LIVE && item.page && /\.pdf$/i.test(s.doc.filename)
+              ? `<img class="page-image" src="${Api.pageImage(s.doc.id, item.page)}" alt="원문 ${item.page}쪽" />
+                 <div class="highlight">${esc(item.source)}</div>`
+              : `<div class="paper">
               <div class="line w60"></div><div class="line"></div><div class="line w80"></div>
-              ${ph('작업 그림', 'tall')}
-              <div class="highlight">${item.source}</div>
+              ${LIVE ? '' : ph('작업 그림', 'tall')}
+              <div class="highlight">${esc(item.source)}</div>
               <div class="line w70"></div>
-            </div>
+            </div>`}
           </section>
           <section class="card side">
-            <h2>${item.title}</h2>
-            <div class="notice orange">${item.problem}<br><b>${item.diff}</b></div>
+            <h2>${esc(item.title)}</h2>
+            <div class="notice orange">${LIVE ? esc(item.problem) : `${item.problem}<br><b>${item.diff}</b>`}</div>
+            ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
             <strong class="small">교육에 쓸 값을 눌러 주세요</strong>
             ${item.candidates.map(([v, from]) => `
-              <button class="choice ${s.choice === v ? 'sel' : ''}" data-v="${v}">
-                <span class="choice-value">${v}</span><span class="muted small">${from}</span>
+              <button class="choice ${s.choice === v ? 'sel' : ''}" data-v="${esc(v)}">
+                <span class="choice-value">${esc(v) || '(비어 있음)'}</span><span class="muted small">${from}</span>
               </button>`).join('')}
             <input class="choice-input" id="typed" placeholder="직접 입력" />
             <button class="link" id="hold">정할 수 없어요 · 보류(사유 남기기)</button>
             <div class="grow"></div>
-            <button class="btn primary big" id="next" ${s.choice ? '' : 'disabled'}>확인하고 다음 항목</button>
+            <button class="btn primary big" id="next" ${s.choice && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
           </section>
         </div>
       </main>`
@@ -67,10 +102,28 @@ Pages['/review'] = {
     bindLogout()
     const s = reviewState
     const rerender = () => render()
+    if (LIVE) {
+      // 처음 들어오면 매뉴얼을 불러온다
+      if (!Store.job || !Store.job.id) return go('/home')
+      if (!s.doc || s.doc.id !== Store.job.id) {
+        Object.assign(s, freshReview())
+        Api.manual(Store.job.id).then((doc) => { s.doc = doc; rerender() })
+          .catch((err) => { s.doc = null; showReviewError(err) })
+        return
+      }
+      bindApprove()
+      if (!reviewItems().length) return
+    }
+    const ITEMS = reviewItems()
     const nextItem = () => {
       s.choice = null
-      const remain = REVIEW_ITEMS.findIndex((_, i) => !s.done.includes(i) && !s.hold.includes(i))
-      if (remain === -1) {
+      const remain = ITEMS.findIndex((_, i) => !s.done.includes(i) && !s.hold.includes(i))
+      if (remain === -1 && LIVE) {
+        s.index = 0
+        s.error = '남은 항목은 모두 보류했어요. 보류를 풀려면 목록에서 항목을 눌러 확인해 주세요.'
+        s.hold = []
+        rerender()
+      } else if (remain === -1) {
         // 다 확인하면 처음 상태로 되돌려 두고 미리보기로 (영상·게임·퀴즈 자동 생성)
         reviewState = { index: 0, done: [], hold: [], choice: null, open: [] }
         go('/preview')
@@ -104,6 +157,73 @@ Pages['/review'] = {
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
     // 보류: 시제품에서는 사유 입력 없이 보류로 표시만 한다 (보류 항목은 강좌 생성에 쓰지 않음)
     document.getElementById('hold').onclick = () => { s.hold.push(s.index); nextItem() }
-    document.getElementById('next').onclick = () => { s.done.push(s.index); nextItem() }
+    document.getElementById('next').onclick = async () => {
+      if (!LIVE) { s.done.push(s.index); nextItem(); return }
+      // 고른 값을 단계에 넣고, 이 확인 문구를 지운 뒤 저장
+      const item = ITEMS[s.index]
+      const steps = s.doc.outline.map((st) => ({ ...st, issues: [...st.issues] }))
+      const step = steps[item.stepIndex]
+      step[item.field] = s.choice
+      step.issues = step.issues.filter((t) => t !== item.issue)
+      s.busy = true; s.error = ''; rerender()
+      try {
+        s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
+        // 서버가 다시 계산해 같은 문구를 붙이면 그대로 남는다 → 안내
+        const back = s.doc.outline[item.stepIndex]?.issues.includes(item.issue)
+        Object.assign(s, { done: [], choice: null, index: 0, busy: false,
+          error: back ? '서버 점검에서 같은 문제가 다시 나왔어요. 원문과 맞는 값인지 다시 확인해 주세요.' : '' })
+      } catch (err) {
+        s.busy = false; s.error = err.message
+      }
+      rerender()
+    }
   },
+}
+
+// ---- 서버 연결용 보조 화면 ----
+function loadingReview() {
+  return `${header()}<main class="page">${steps(1)}<h1>내용 확인</h1><p class="sub" id="reviewMsg">매뉴얼을 불러오는 중…</p></main>`
+}
+
+function showReviewError(err) {
+  const el = document.getElementById('reviewMsg')
+  if (el) el.innerHTML = `<span class="error">${esc(err.message)}</span> <a href="#/home" class="link">변환 작업으로</a>`
+}
+
+// 확인할 항목이 없을 때: 승인하고 콘텐츠 만들기
+function emptyReview() {
+  const s = reviewState
+  const doc = s.doc
+  return `
+    ${header()}
+    <main class="page narrow">
+      ${steps(1)}
+      <h1>내용 확인</h1>
+      <p class="sub">${esc(doc.process)} · ${esc(doc.version)} · 작업 단계 ${doc.outline.length}개</p>
+      <div class="notice green">확인이 필요한 항목이 없어요. 정리된 단계를 승인하면 교육 영상·미니게임·퀴즈를 만들어요.</div>
+      <ol class="preview-list">${doc.outline.map((st) => `<li>${esc(st.title)} <span class="muted small">${esc(st.locator)}</span></li>`).join('')}</ol>
+      ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
+      <div class="bottom-btns">
+        <a href="#/edit" class="btn big">전체 내용 보기·수정</a>
+        <button class="btn primary big" id="approve" ${s.busy ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
+      </div>
+    </main>`
+}
+
+function bindApprove() {
+  const btn = document.getElementById('approve')
+  if (!btn) return
+  const s = reviewState
+  btn.onclick = async () => {
+    s.busy = true; s.error = ''; render()
+    try {
+      if (s.doc.status !== 'approved') s.doc = await Api.review(s.doc.id, s.doc.outline, s.doc.revision, true)
+      await Api.generate(s.doc.id)
+      s.busy = false
+      previewState = freshPreview()
+      go('/preview')
+    } catch (err) {
+      s.busy = false; s.error = err.message; render()
+    }
+  }
 }
