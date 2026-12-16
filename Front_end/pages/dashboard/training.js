@@ -120,12 +120,15 @@ async function manuals() {
   $('#upload').onsubmit = (event) => {
     event.preventDefault();
     action(event.submitter, async () => {
+      notify('지침서에서 작업 단계를 추출하고 있습니다. 완료되면 원문 검토 화면이 열립니다.');
       const document = await api('/manuals', {method:'POST',data:new FormData(event.target)});
       state.document = document;
       await manuals();
       // 서버는 읽을 수 없는 원문도 검수 이력에 남기므로 HTTP 201과 추출 성공을 구분합니다.
       if (document.status === 'unreadable') {
         notify(document.error || '등록했지만 원문을 읽을 수 없습니다.', true);
+      } else if (document.status === 'needs_review') {
+        notify('원문 검토에서 확인이 필요한 항목과 분석 안내를 확인해 주세요.');
       } else {
         notify('등록을 완료했습니다. 원문과 추출 결과를 확인해 주세요.');
       }
@@ -176,6 +179,13 @@ function editManual() {
       ${editable && doc.status === 'approved' ? `<button class="primary" type="button" id="generate">영상·퀴즈·게임 생성</button>
       <label>개별 생성<select data-generate-kind><option value="video">교육 영상</option><option value="quiz">퀴즈</option>
       <option value="game">미니게임</option></select></label><button type="button" data-generate-one>선택한 콘텐츠 생성</button>` : ''}</div>
+    ${doc.status === 'approved' ? `<details id="video-plan"><summary>영상에 작업실 이미지·음성 연결</summary>
+      <p>승인된 단계 중 최대 32개를 원문 순서로 선택합니다. 현장 사진이 있으면 그대로 사용합니다.</p>
+      <label>작업실 프로젝트 · 개정<input maxlength="80" data-collection></label>
+      <button type="button" data-load-media>단계별 자료 불러오기</button>
+      <div class="stack" data-video-steps></div>
+      <button type="button" class="primary" data-render hidden>선택 자료와 음성 사용 확인 · 영상 생성</button>
+    </details>` : ''}
     <hr><div class="review-grid"><section class="sticky"><h3>원문 확인</h3>
       <label>원문 위치<select id="source-location" aria-label="원문 위치">${doc.sections.map(s =>
         `<option value="${esc(s.locator)}">${esc(s.locator)}</option>`).join('')}</select></label>
@@ -193,7 +203,7 @@ function editManual() {
   $('#add-step').onclick = () => {
     const first = doc.sections[0];
     doc.outline.push({...seed(), locator:first?.locator || ''});
-    renderSteps(doc,uri);
+    renderSteps(doc,uri,doc.outline.length - 1);
     $('#step-fields').lastElementChild?.querySelector('input')?.focus();
   };
   $('#photo-upload').onsubmit = (event) => {
@@ -212,6 +222,7 @@ function editManual() {
       notify(approve ? '작업 기준을 승인했습니다. 콘텐츠를 생성할 수 있습니다.' : '검토 내용을 저장했습니다.');
     });
   }
+  if ($('#video-plan', container)) bindVideoPlan(doc, uri);
   for (const button of container.querySelectorAll('#generate, [data-generate-one]')) {
     button.onclick = () => action(button, async () => {
       const kind = button.hasAttribute('data-generate-one') ? $('[data-generate-kind]').value : null;
@@ -220,6 +231,61 @@ function editManual() {
       await courseDetail(response.id);
     });
   }
+}
+
+function bindVideoPlan(doc, uri) {
+  const input = $('[data-collection]'), load = $('[data-load-media]');
+  const box = $('[data-video-steps]'), render = $('[data-render]');
+  input.value = (doc.process + ' ' + doc.version).slice(0, 80);
+  input.oninput = () => {box.replaceChildren(); render.hidden = true;};
+  load.onclick = () => action(load, async () => {
+    const collection = input.value.trim();
+    if (!collection) throw Error('프로젝트 이름을 입력하세요.');
+    const assets = await api('/studio-assets?collection=' + encodeURIComponent(collection));
+    if (collection !== input.value.trim()) return;
+    box.replaceChildren();
+    const addChoice = (row, step, kind) => {
+      const select = document.createElement('select');
+      select.name = kind;
+      select.setAttribute('aria-label', kind === 'image' ? '장면 이미지' : '장면 음성');
+      select.add(new Option(kind === 'voice' ? '자동 음성 합성' : '이미지 없이', ''));
+      for (const asset of assets.filter(a => a.locator === step.locator && a.kind === kind)) {
+        select.add(new Option(asset.origin + ' · ' + asset.id.slice(0,8), asset.id));
+      }
+      const preview = document.createElement(kind === 'image' ? 'img' : 'audio');
+      preview.hidden = true;
+      preview.controls = true;
+      preview.width = 220;
+      preview.alt = '선택한 교육 이미지';
+      select.onchange = () => {
+        preview.hidden = !select.value;
+        if (select.value) preview.src = '/api/studio-assets/' + select.value + (kind === 'voice' ? '.wav' : '.png');
+        else preview.removeAttribute('src');
+      };
+      row.append(select, preview);
+    };
+    doc.outline.forEach((step, i) => {
+      const row = document.createElement('div');
+      row.innerHTML = `<label><input type="checkbox" value="${i+1}"> ${i+1}. ${esc(step.title)} · ${esc(step.locator)}</label>`;
+      if (!step.image) addChoice(row, step, 'image');
+      addChoice(row, step, 'voice');
+      box.append(row);
+    });
+    render.hidden = false;
+  });
+  render.onclick = () => action(render, async () => {
+    const checked = [...box.querySelectorAll('input:checked')];
+    if (!checked.length || checked.length > 32) throw Error('1~32개 단계를 선택해 주세요.');
+    const choices = checked.map(field => {
+      const row = field.closest('div');
+      return {image:$('[name=image]',row)?.value || null, voice:$('[name=voice]',row).value || null};
+    });
+    const data = {kind:'video',steps:checked.map(field => Number(field.value)),
+                  media:{collection:input.value.trim(),choices,confirmed:true}};
+    const next = await api(uri+'/generate',{method:'POST',data});
+    await go('courses');
+    await courseDetail(next.id);
+  });
 }
 
 function displaySource(doc, locator) {
@@ -237,10 +303,27 @@ function displaySource(doc, locator) {
   }
 }
 
-function renderSteps(doc, uri) {
+function renderSteps(doc, uri, focusIndex = 0) {
   const container = $('#step-fields');
   container.innerHTML = doc.outline.length ? '' : empty('추출된 단계가 없습니다. 원문을 확인해 단계를 추가하세요.');
-  doc.outline.forEach((step, index) => {
+  // Limit DOM size for long manuals. Changes stay in doc.outline across pages.
+  const size = 12;
+  const start = Math.floor(Math.max(0, Math.min(focusIndex, doc.outline.length - 1)) / size) * size;
+  if (doc.outline.length > size) {
+    const nav = document.createElement('div');
+    nav.className = 'actions';
+    nav.innerHTML = '<button type="button">이전</button><span></span><button type="button">다음</button>';
+    const [prev, label, next] = nav.children;
+    label.textContent = (start+1)+'–'+Math.min(start+size, doc.outline.length)+' / '+doc.outline.length+'단계';
+    prev.disabled = start === 0;
+    next.disabled = start + size >= doc.outline.length;
+    prev.onclick = () => renderSteps(doc,uri,start-size);
+    next.onclick = () => renderSteps(doc,uri,start+size);
+    container.append(nav);
+    displaySource(doc, doc.outline[start].locator);
+  }
+  doc.outline.slice(start, start + size).forEach((step, offset) => {
+    const index = start + offset;
     const field = document.createElement('fieldset');
     field.innerHTML = `<legend>${index+1}단계</legend><div class="fields">
       ${attributes.map(([key,label]) => `<label>${label}${key === 'detail' ?
@@ -266,9 +349,9 @@ function renderSteps(doc, uri) {
     $('[data-view]',field).onclick = () => {
       displaySource(doc,step.locator); $('#source-location').focus();
     };
-    $('[data-remove]',field).onclick = () => {doc.outline.splice(index,1);renderSteps(doc,uri);};
+    $('[data-remove]',field).onclick = () => {doc.outline.splice(index,1);renderSteps(doc,uri,start);};
     const clear = $('[data-clear]',field);
-    if (clear) clear.onclick = () => {step.issues = [];renderSteps(doc,uri);};
+    if (clear) clear.onclick = () => {step.issues = [];renderSteps(doc,uri,start);};
     $('[data-image]',field).onchange = (event) => {
       step.image = event.target.value; step.roi = null; renderPhoto(field,uri,step);
     };
