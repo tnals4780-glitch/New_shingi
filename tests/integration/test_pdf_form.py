@@ -38,6 +38,13 @@ def form_pdf(extra_text="", *, title="카드 포장", part="카드", spec="A5", 
 
 
 class PdfFormTests(unittest.TestCase):
+    def test_identifier_keeps_underscore_in_reading_order(self):
+        client = Mock()
+        sections, steps, _ = analyze_pdf(form_pdf(part="ABC_XYZ-123"), client)
+        client.run.assert_not_called()
+        self.assertEqual(steps[0].part, "ABC_XYZ-123")
+        self.assertIn(steps[0].part, sections[1]["text"])
+
     def test_complete_form_uses_source_table_without_inference(self):
         client = Mock()
         sections, steps, _ = analyze_pdf(form_pdf(), client)

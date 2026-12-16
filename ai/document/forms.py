@@ -50,6 +50,26 @@ def _covered(body, tables):
     return Counter(_compact("".join(lines))) == Counter(_compact(cells))
 
 
+def metadata_lines(body: str, tables: list[dict[str, str]]) -> set[int]:
+    """Keep source line numbers intact while excluding a verified document header."""
+    lines = body.splitlines()
+    if not tables or len(lines) < 3:
+        return set()
+    header = _cells(tables[0]["text"])
+    if len(header) != 3:
+        return set()
+    prefix = _compact("".join(lines[:3]))
+    if not all(label in prefix for label in ("작업지침서", "작성일", "모델명")):
+        return set()
+    cells = _compact("".join(cell for row in header for cell in row))
+    if Counter(prefix) != Counter(cells):
+        return set()
+    excluded = {1, 2, 3}
+    if _REVISION.fullmatch(lines[-1].strip()):
+        excluded.add(len(lines))
+    return excluded
+
+
 def parse_form(body: str, tables: list[dict[str, str]]) -> ProcessForm | None:
     if len(tables) not in (1, 2):
         return None

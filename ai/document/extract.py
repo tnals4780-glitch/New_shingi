@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from pathlib import Path
 
 MAX_PAGES = 300
@@ -47,6 +48,21 @@ def extract(name, data):
     return sections, assets
 
 
+def table_rows(page, table):
+    """Recover underscores split onto a separate line by table extraction."""
+    for cells, layout in zip(table.extract(), table.rows, strict=True):
+        row = []
+        for text, box in zip(cells, layout.cells, strict=True):
+            text = text or ''
+            if box and '_' in text and '\n' in text:
+                # Only accept a different reading order with exactly the same glyphs.
+                source = page.get_textbox(box).strip()
+                if Counter(''.join(text.split())) == Counter(''.join(source.split())):
+                    text = source
+            row.append(text.replace('\n', ' '))
+        yield ' | '.join(row)
+
+
 def read_pdf(data, *, include_images=True, warnings=None):
     # Text-only workflows and agent validation do not need the PDF runtime.
     try:
@@ -76,8 +92,7 @@ def read_pdf(data, *, include_images=True, warnings=None):
                     if len(tables) > 6 and warnings is not None:
                         warnings.append(f'{locator}: 표 6개를 초과했습니다. 나머지는 본문에서 확인하세요.')
                     for number, table in enumerate(tables[:6], 1):
-                        rows = [' | '.join((part or '').replace('\n', ' ') for part in row)
-                                for row in table.extract()]
+                        rows = list(table_rows(page, table))
                         if rows:
                             sections.append({'locator': f'{locator} {number}번 표', 'text': '\n'.join(rows)})
                 except (ValueError, RuntimeError, IndexError, TypeError):

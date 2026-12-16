@@ -65,7 +65,7 @@ with sync_playwright() as playwright:
     page.locator('#login-form').get_by_label('암호').fill(sample_password)
     page.get_by_role('button', name='로그인',exact=True).click()
     page.set_viewport_size({'width': 820, 'height': 1060})
-    page.get_by_label('공정명 또는 작업 항목').fill('카드')
+    page.get_by_label('공정명 또는 작업 항목').fill('포장 라벨')
     page.get_by_role('button', name='검색', exact=True).click()
     page.get_by_role('button', name='교육 실행').click()
     expect(page.locator('video')).to_be_visible()

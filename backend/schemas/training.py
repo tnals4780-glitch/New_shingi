@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ai.document.analyze import MAX_DOCUMENT_STEPS
+
 
 class Model(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
@@ -17,7 +19,7 @@ class Step(Model):
     caution: str = Field(default='', max_length=500)
     direction: str = Field(default='', max_length=300)
     locator: str = Field(min_length=1, max_length=80)
-    quote: str = Field(min_length=1, max_length=1600)
+    quote: str = Field(min_length=1, max_length=16000)
     ordered: bool = False
     issues: list[str] = Field(default_factory=list, max_length=10)
     image: str = Field(default='', max_length=60)
@@ -38,6 +40,7 @@ class Outline(Model):
 
 
 class Review(Outline):
+    steps: list[Step] = Field(min_length=1, max_length=MAX_DOCUMENT_STEPS)
     revision: int = Field(ge=0)
     approve: bool = False
 
@@ -51,13 +54,27 @@ class Answers(Model):
     answers: list[int] = Field(max_length=32)
 
 
+class MediaChoice(Model):
+    image: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
+    voice: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
+
+
+class VideoSelection(Model):
+    collection: str = Field(min_length=1, max_length=80)
+    choices: list[MediaChoice] = Field(min_length=1, max_length=32)
+    confirmed: Literal[True]
+
+
 class Generate(Model):
+    media: VideoSelection | None = None
     kind: Literal['video', 'quiz', 'game'] | None = None
     base: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
     steps: list[int] | None = Field(default=None, min_length=1, max_length=32)
 
     @model_validator(mode='after')
     def targeted_changes(self):
+        if self.media and (self.kind != 'video' or not self.steps or len(self.media.choices) != len(self.steps)):
+            raise ValueError('영상에 사용할 단계별 자료를 확인하세요.')
         if (self.base or self.steps is not None) and not self.kind:
             raise ValueError('콘텐츠 종류를 지정해 주세요.')
         return self

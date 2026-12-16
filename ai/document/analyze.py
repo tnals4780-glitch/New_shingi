@@ -4,9 +4,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ai.document.evidence import extract_torque, form_torque, has_technical_data, verified_fields
+from ai.document.evidence import extract_torque, form_torque, has_technical_data, is_field_line, verified_fields
 from ai.document.extract import InputError, MAX_PAGES, NUMBERED, STEP_HEADING, read_pdf
-from ai.document.forms import FormDetails, parse_form
+from ai.document.forms import FormDetails, metadata_lines, parse_form
 
 PROMPT = Path(__file__).resolve().parents[1] / "prompts/pdf_steps.md"
 # Document budgets are separate from the model's per-call context and output limits.
@@ -84,16 +84,16 @@ def form_steps(sections):
 def batches(sections, forms=()):
     """An empty group reserves a verified form's position in the page sequence."""
     groups = []
-    for source in sections:
-        if source["locator"].endswith(" 표"):
-            continue
+    for _, sources in groupby(sections, key=lambda s: s["locator"].split(" ", 2)[:2]):
+        source, *tables = sources
         if source["locator"] in forms:
             groups.append((source["locator"], []))
             continue
+        excluded = metadata_lines(source["text"], tables)
         lines, size = [], 0
         for index, raw in enumerate(source["text"].splitlines(), 1):
             text = raw.strip()
-            if not text:
+            if not text or index in excluded:
                 continue
             if len(text) > 1000:
                 raise InputError("한 줄이 너무 깁니다. 원문을 나누어 등록하세요.")
@@ -107,6 +107,24 @@ def batches(sections, forms=()):
     if len(groups) > MAX_BATCHES:
         raise InputError(f"분석 범위가 {MAX_BATCHES:,}묶음을 초과합니다. 공정별로 PDF를 분리하세요.")
     return groups
+
+
+def group_attributes(candidates, lines, warnings, page):
+    """Reattach a standalone field row to an immediately preceding numbered operation."""
+    texts = {row["id"]: row["text"] for row in lines}
+    grouped = []
+    for item in sorted(candidates, key=lambda step: step.first):
+        previous = grouped[-1] if grouped else None
+        if (previous and item.first == item.last and is_field_line(texts.get(item.first, ""))
+                and number(texts.get(previous.first, ""))
+                and previous.last in texts
+                and item.first == max(previous.first, previous.last) + 1):
+            if previous.last < previous.first:
+                warnings.append(f"{page} {previous.first}행: 원문 번호와 바로 다음 속성 행으로 범위를 복원했습니다. 확인하세요.")
+            grouped[-1] = previous.model_copy(update={"last": item.last})
+        else:
+            grouped.append(item)
+    return grouped
 
 
 def grounded(candidate, rows, page):
@@ -135,6 +153,11 @@ def analyze_pdf(data, client):
         raise InputError("PDF 헤더가 올바르지 않습니다.")
     warnings = []
     sections, _ = read_pdf(data, include_images=False, warnings=warnings)
+    return analyze_sections(sections, client, warnings)
+
+
+def analyze_sections(sections, client, warnings):
+    """Reuse the dashboard's PDF extraction, including its original table locations."""
     # Coordinate-based PDF extraction inserts blank lines for visual spacing.
     # Use the same nonempty lines for returned source text and model indices.
     for section in sections:
@@ -158,7 +181,7 @@ def analyze_pdf(data, client):
             predictions[key] = client.run(PROMPT, {"lines": lines}, Candidates)
         parsed = predictions[key]
         covered = set()
-        for item in sorted(parsed.steps, key=lambda step: step.first):
+        for item in group_attributes(parsed.steps, lines, warnings, page):
             if item.first not in ids or item.last not in ids or item.first > item.last:
                 warnings.append(f"{page}: 원문 행 번호가 유효하지 않은 후보를 제외했습니다.")
                 continue
