@@ -3,9 +3,9 @@ Pages['/home'] = {
   title: '변환 작업',
   render() {
     // 상태별로 이어서 갈 화면
-    const next = { review: '/review', preview: '/preview', ready: '/download' }
-    const tone = { review: 'yellow', preview: 'gray', ready: 'green' }
-    const btn = { review: '이어서 하기', preview: '이어서 하기', ready: '다운로드' }
+    const next = { review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
+    const tone = { review: 'yellow', preview: 'gray', ready: 'green', downloaded: 'gray' }
+    const btn = { review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
     return `
       ${header()}
       <main class="page">
@@ -23,10 +23,10 @@ Pages['/home'] = {
               <span class="doc-icon">📄</span>
               <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}</div></div>
               <span class="badge ${tone[j.status]}">${j.label}</span>
-              <a href="#${next[j.status]}" class="btn ${j.status === 'ready' ? '' : 'primary'}">${btn[j.status]}</a>
+              <a href="#${next[j.status]}" class="btn ${j.status === 'ready' || j.status === 'downloaded' ? '' : 'primary'}">${btn[j.status]}</a>
             </li>`).join('')}
         </ul>
-        <p class="muted small">다운로드가 끝난 작업은 목록에서 사라집니다. 다시 필요하면 매뉴얼을 다시 올려 주세요.</p>
+        <p class="muted small">다운로드한 작업도 7일 동안은 남아 있어 다시 받을 수 있어요. 그 뒤에는 서버에서 지워지고 목록에서 사라져요.</p>
       </main>`
   },
   mount: bindLogout,

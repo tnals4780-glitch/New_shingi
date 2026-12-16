@@ -23,8 +23,7 @@ Pages['/preview'] = {
     } else if (s.tab === 'game') {
       body = `
         <div class="card">
-          <strong>작업 순서 맞추기</strong>
-          <ol class="preview-list">${GAME_STEPS.map((g) => `<li>${g}</li>`).join('')}</ol>
+          ${GAMES.map((g, i) => `<strong>${i + 1}게임 · ${g.title}</strong><ol class="preview-list">${g.bars.map((b) => `<li>${b}</li>`).join('')}</ol>`).join('')}
           <p class="muted small">작업자에게는 순서를 섞어서 보여 주고, 틀리면 이유를 알려 줘요.</p>
         </div>`
     } else {
@@ -48,17 +47,21 @@ Pages['/preview'] = {
           <aside class="side-col">
             <div class="card">
               <h2>만든 자료</h2>
-              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">5장면 · 1분 12초</span></div>
-              <div class="row-between"><span>🎮 미니게임</span><span class="muted">작업 순서 맞추기</span></div>
-              <div class="row-between"><span>✎ 퀴즈</span><span class="muted">${QUIZ.length}문제</span></div>
+              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">5장면 · 1분 12초</span><a href="#/edit" class="link" data-edit="video">수정</a></div>
+              <div class="row-between"><span>🎮 미니게임</span><span class="muted">순서 맞추기 ${GAMES.length}게임</span><a href="#/edit" class="link" data-edit="game">수정</a></div>
+              <div class="row-between"><span>✎ 퀴즈</span><span class="muted">${QUIZ.length}문제</span><a href="#/edit" class="link" data-edit="quiz">수정</a></div>
             </div>
             <div class="card">
               <h2>받게 될 파일</h2>
               <p class="small">오프라인 HTML 묶음(zip) 하나. 사내 PC·태블릿에서 인터넷 없이 열 수 있어요.</p>
+              <a href="#/pkg" class="link">작업자 화면으로 열어 보기 ›</a>
             </div>
             <div class="grow"></div>
-            <p class="muted small">✓ 확인 항목 모두 처리 · ✓ 음성 준비됨 · ✓ 퀴즈 근거 확인</p>
-            <button class="btn primary big" id="done">다운로드 준비하기</button>
+            <p class="muted small">자동 점검: ✓ 확인 항목 모두 처리 · ✓ 화면 넘침 없음 · ✓ 음성·화면 맞음 · ✓ 퀴즈 근거 확인</p>
+            <div class="bottom-btns side-btns">
+              <a href="#/review" class="btn big" id="back">‹ 뒤로 가기</a>
+              <button class="btn primary big" id="done">다음 페이지 ›</button>
+            </div>
           </aside>
         </div>
       </main>`
@@ -72,6 +75,7 @@ Pages['/preview'] = {
     if (edit) edit.onclick = () => { s.editing = true; render() }
     const save = document.getElementById('capSave')
     if (save) save.onclick = () => { s.captions[s.scene] = document.getElementById('capInput').value; s.editing = false; render() }
+    document.querySelectorAll('[data-edit]').forEach((a) => (a.onclick = () => { editState.tab = a.dataset.edit; editState.sel = 0 }))
     document.getElementById('done').onclick = () => go('/download')
   },
 }
