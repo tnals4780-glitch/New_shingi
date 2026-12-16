@@ -18,6 +18,8 @@ from database.db.training import dump
 from Back_end.app.documents.manuals import ROOT, upload as register_manual
 from Back_end.app.reviews.manuals import review as review_manual
 from Back_end.schemas.training import Account, Answers, Generate, Login, Review
+from Back_end.app.agents.video.resources import LIBRARY
+from Back_end.app.routers.media import list_media, media_file
 
 routes = APIRouter()
 COOKIE = 'wisync_session'
@@ -155,8 +157,8 @@ def manuals(user=Depends(admin), training=Depends(service)):
 
 @routes.post('/manuals/sample', status_code=201)
 def sample(user=Depends(admin), training=Depends(service)):
-    source = ROOT / 'Searching/evaluations/sample-instruction.txt'
-    key = register_manual(training.repo, training.files, training.model, '교육용 카드 정리', 'DEMO', source.name, source.read_bytes())
+    source = ROOT / 'Back_end/app/documents/demo-instruction.txt'
+    key = register_manual(training.repo, training.files, training.model, '포장 라벨 확인', 'DEMO', source.name, source.read_bytes())
     return public_manual(require_manual(training, key))
 
 
@@ -251,6 +253,16 @@ def photo(key: str, name: str, user=Depends(admin), training=Depends(service)):
 def review(key: str, payload: Review, user=Depends(admin), training=Depends(service)):
     review_manual(training.repo, require_manual(training, key), payload)
     return public_manual(require_manual(training, key))
+
+
+@routes.get('/studio-assets')
+def studio_assets(collection: str, user=Depends(admin)):
+    return list_media(LIBRARY, collection.strip())
+
+
+@routes.get('/studio-assets/{name}')
+def studio_file(name: str, user=Depends(admin)):
+    return media_file(LIBRARY, name)
 
 
 @routes.post('/manuals/{key}/generate', status_code=202)
