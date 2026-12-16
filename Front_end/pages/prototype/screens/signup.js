@@ -7,6 +7,7 @@ Pages['/signup'] = {
       <main class="login">
         <form class="login-box wide" id="form" novalidate>
           <div class="login-title">회원가입</div>
+          ${LIVE ? '<div class="notice orange small">회원가입 API가 아직 없어 가입할 수 없어요. 관리자가 만든 계정으로 로그인해 주세요.</div>' : ''}
           <div class="sub center">이메일로 간단하게 가입해요.</div>
           <label>이메일 (아이디)<input id="email" type="email" placeholder="name@example.com" autocomplete="email" /></label>
           <div class="two">
@@ -45,6 +46,7 @@ Pages['/signup'] = {
       if ($('pw').value.length < 8 || !/[A-Za-z]/.test($('pw').value) || !/\d/.test($('pw').value)) return fail('비밀번호는 영문과 숫자를 섞어 8자 이상이에요.')
       if ($('pw').value !== $('pw2').value) return fail('비밀번호가 서로 달라요.')
       if (boxes.some((b) => b.dataset.need && !b.checked)) return fail('필수 항목에 동의해 주세요.')
+      if (LIVE) return fail('회원가입 API가 아직 없어요. 관리자가 만든 계정으로 로그인해 주세요.')
       Store.company = { name: '', manager: $('name').value.trim(), email }
       go('/home')
     }
