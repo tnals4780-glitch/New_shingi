@@ -39,6 +39,28 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
 
 게임·퀴즈·영상 장면 생성기에 [공통 클라이언트](../ai/llm/README.md) `OllamaClient()`를 전달하면 프로젝트 서버로 연결됩니다. 영상 파일 렌더링에 사용하는 FFmpeg와 선택 사항인 Piper 음성 도구는 이 설치 범위에 포함되지 않습니다.
 
+## 11단계 미디어 작업실 설치
+
+기본 설치 후 이미지 생성이 필요한 Windows PC에서만 한 번 실행합니다. [SDXL Lightning 4-step](https://huggingface.co/ByteDance/SDXL-Lightning)과 [stable-diffusion.cpp Vulkan 배포본](https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-1248-c48ce01)을 내려받고 SHA-256을 검증합니다. 다운로드는 약 7 GB입니다. 사용·배포 전 모델의 OpenRAIL++ 조건과 엔진 라이선스를 확인하세요.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_media.ps1
+```
+
+Vulkan 지원 그래픽 드라이버가 필요합니다. 한국어 대본은 Windows 데스크톱 한국어 음성(혜미)으로 합성합니다. 팀원 PC에 해당 음성이 없으면 Windows 언어 옵션에서 한국어 음성을 설치하세요. 기존 설치 환경과 독립적으로 작동하며 ComfyUI나 별도 이미지 서버는 필요 없습니다.
+
+위의 `start.ps1`과 `start_api.ps1`을 각각 실행하고 [미디어 작업실](http://127.0.0.1:8000/api/media/studio)을 엽니다. 작업실 사용법은 [백엔드 안내](../Back_end/README.md)를 참조하세요.
+
+## 12단계 교육 영상 설치
+
+Windows x64에서는 저장소 루트에서 아래 명령을 한 번 실행합니다. [Windows FFmpeg 배포본](https://github.com/GyanD/codexffmpeg/releases/tag/9.1)을 약 119 MB 내려받고 SHA-256을 확인한 후 FFmpeg와 FFprobe를 `ai/models/video/`에 설치합니다. 시스템 PATH는 바꾸지 않습니다. 회사에서 별도 관리하는 FFmpeg가 있으면 서버 시작 전에 `WISYNC_FFMPEG`로 실행 파일 경로를 지정할 수 있습니다.
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_video.ps1
+~~~
+
+`start_api.ps1`로 서버를 실행한 후 [영상 만들기](http://127.0.0.1:8000/api/media/studio#movie)를 엽니다. 직접 등록한 이미지와 WAV를 쓰는 경우 SDXL 설치는 필요 없습니다. [작업실과 대시보드의 차이](../Back_end/README.md)를 확인하세요.
+
 ## 문제가 생기면
 
 | 증상 | 조치 |

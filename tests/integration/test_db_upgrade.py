@@ -1,6 +1,7 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from database.db.training import MIGRATIONS, Repository
@@ -10,7 +11,7 @@ class SchemaUpgrade(unittest.TestCase):
     def test_legacy_data_and_idempotence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'legacy.sqlite'
-            with sqlite3.connect(path) as db:
+            with closing(sqlite3.connect(path)) as db, db:
                 db.executescript((MIGRATIONS / '001_initial.sql').read_text())
                 db.execute("INSERT INTO users VALUES ('student','demo','learner')")
                 db.execute("""INSERT INTO manuals (id,family,version,process,filename,source,sections,
