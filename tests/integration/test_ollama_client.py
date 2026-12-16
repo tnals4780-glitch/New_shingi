@@ -3,15 +3,15 @@ import os
 from pathlib import Path
 import unittest
 
-from ai.agents.registry import resolve
-from ai.document.extract import demo_outline, extract
+from Back_end.app.agents.registry import resolve
+from Back_end.app.documents.extract import demo_outline, extract
 from ai.llm.local import OllamaClient
 
 
 @unittest.skipUnless(os.getenv("WI_SYNC_TEST_PORT"), "Set WI_SYNC_TEST_PORT for live Ollama")
 class OllamaIntegration(unittest.TestCase):
     def test_generators(self):
-        sample = Path(__file__).resolve().parents[2] / "ai/evaluations/sample-instruction.txt"
+        sample = Path(__file__).resolve().parents[2] / "Searching/evaluations/sample-instruction.txt"
         sections, _ = extract(sample.name, sample.read_bytes())
         steps = demo_outline(sections)
         self.assertEqual(len(steps), 4)

@@ -5,7 +5,7 @@ if (-not (Test-Path -LiteralPath $python)) { throw 'Run scripts\setup.ps1 first.
 Push-Location -LiteralPath $root
 try {
     Write-Host 'WI-sync Swagger: http://127.0.0.1:8000/docs'
-    & $python -m uvicorn backend.app.llm_api:app --host 127.0.0.1 --port 8000 --no-proxy-headers
+    & $python -m uvicorn Back_end.app.llm_api:app --host 127.0.0.1 --port 8000 --no-proxy-headers
     if ($LASTEXITCODE -ne 0) { throw 'FastAPI stopped with an error.' }
 } finally {
     Pop-Location
