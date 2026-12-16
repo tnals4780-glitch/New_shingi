@@ -4,7 +4,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from backend.app.db.training import MIGRATIONS, Repository
+from database.db.training import MIGRATIONS, Repository
 
 
 class SchemaUpgrade(unittest.TestCase):

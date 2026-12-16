@@ -5,11 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from ai.document.analyze import Candidates, analyze_sections
+from Back_end.app.documents.analyze import Candidates, analyze_sections
 from ai.llm.local import OllamaClient
-from backend.app.db.training import Repository
-from backend.app.documents.manuals import upload
-from backend.schemas.training import Outline
+from database.db.training import Repository
+from Back_end.app.documents.manuals import upload
+from Back_end.schemas.training import Outline
 
 
 def register_text(model):

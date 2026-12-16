@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from ai.document.evidence import extract_torque, verified_fields
+from Back_end.app.documents.evidence import extract_torque, verified_fields
 
 
 class PdfEvidenceTests(unittest.TestCase):

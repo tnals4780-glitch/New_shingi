@@ -5,9 +5,9 @@ from unittest.mock import Mock
 import httpx
 import pymupdf as pdf
 
-from ai.document.analyze import Candidates, analyze_pdf
+from Back_end.app.documents.analyze import Candidates, analyze_pdf
 from ai.llm.local import OllamaClient
-from backend.app.llm_api import create_app
+from Back_end.app.llm_api import create_app
 
 
 def sample_pdf(lines, table=False):

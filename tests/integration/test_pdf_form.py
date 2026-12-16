@@ -3,8 +3,8 @@ from unittest.mock import Mock, patch
 
 import pymupdf as pdf
 
-from ai.document.analyze import Candidates, analyze_pdf
-from ai.document.extract import read_pdf
+from Back_end.app.documents.analyze import Candidates, analyze_pdf
+from Back_end.app.documents.extract import read_pdf
 
 
 def form_pdf(extra_text="", *, title="카드 포장", part="카드", spec="A5", torque="8 Nm", note="", tool="자"):
@@ -76,7 +76,7 @@ class PdfFormTests(unittest.TestCase):
         sheet["locator"] = "PDF 1쪽 2번 표"
         sources.insert(1, {"locator": "PDF 1쪽 1번 표", "text": header})
         client = Mock()
-        with patch("ai.document.analyze.read_pdf", return_value=(sources, [])):
+        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
             original, steps, _ = analyze_pdf(b"%PDF-test", client)
         client.run.assert_not_called()
         self.assertIn(footer, original[0]["text"])
