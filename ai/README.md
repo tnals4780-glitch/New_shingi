@@ -1,21 +1,27 @@
-# ai
+# ai (공용)
 
-작업지침서 구조화, 교육 초안 생성과 AI 결과 평가를 담당합니다.
+AI를 연동해 만드는 작업이 들어가는 공용 폴더입니다. 모든 역할이 함께 사용합니다.
 
 처음 참여하는 팀원은 [Windows 설치 안내](../scripts/README.md)를 따라 [모델 저장소](models/README.md)를 준비하세요. 프로젝트 전용 Ollama 주소는 `http://127.0.0.1:11435`입니다.
 
-## 모델과 역할 분담
+## 모델
 
 초기 설계에서는 문서 분석, 검수 보조, 미니게임 구성, 영상 대본 작성, 퀴즈 출제가 Ollama의 `qwen3:4b` 한 개를 공유합니다. 각 역할은 별도의 지시문과 출력 형식을 사용합니다.
 
-| 폴더 | 담당 범위 |
+| 폴더 | 내용 |
 | --- | --- |
 | [llm](llm/README.md) | 모델 선택과 호출, 응답 검증 |
-| [agents](agents/README.md) | 역할별 입력과 처리 순서, 결과 구성 |
 | [prompts](prompts/README.md) | 지시문과 출력 형식 |
-| [evaluations](evaluations/README.md) | 원문 위치, 기대값, 오류 판정 기준 |
-| [tts](tts/README.md) | 검수한 대본의 음성 합성 |
-| [vision](vision/README.md) | 현장 사진의 작업 위치 인식 평가 |
+| [models](models/README.md) | 로컬 모델 저장 위치 |
+
+## 파트로 옮긴 작업
+
+| 이전 위치 | 현재 위치 |
+| --- | --- |
+| `ai` 아래의 `agents` | [Back_end/app/agents](../Back_end/app/agents/README.md) |
+| `ai` 아래의 `document` | `Back_end/app/documents/extract.py` |
+| `ai` 아래의 `evaluations` | [Searching/evaluations](../Searching/evaluations/README.md) |
+| `ai` 아래의 `tts`, `vision` | [Searching](../Searching/README.md) |
 
 ## 검수 기준
 

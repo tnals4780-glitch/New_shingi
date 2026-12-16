@@ -11,12 +11,12 @@
 ```python
 from pathlib import Path
 
-from ai.agents.quiz import generate
-from ai.document.extract import demo_outline, extract
+from Back_end.app.agents.quiz import generate
+from Back_end.app.documents.extract import demo_outline, extract
 from ai.llm.local import OllamaClient
 
 client = OllamaClient()
-sample = Path("ai/evaluations/sample-instruction.txt")
+sample = Path("Searching/evaluations/sample-instruction.txt")
 sections, _ = extract(sample.name, sample.read_bytes())
 steps = demo_outline(sections)
 result, ids, version = generate(steps, client)

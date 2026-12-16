@@ -1,12 +1,12 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from ai.document.analyze import Candidates, analyze_pdf
+from Back_end.app.documents.analyze import Candidates, analyze_pdf
 
 
 def analyze_pages(client, *pages):
     sections = [{"locator": f"PDF {i}쪽", "text": text} for i, text in enumerate(pages, 1)]
-    with patch("ai.document.analyze.read_pdf", return_value=(sections, [])):
+    with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sections, [])):
         return analyze_pdf(b"%PDF-test", client)
 
 
@@ -44,7 +44,7 @@ class PdfDedupTests(unittest.TestCase):
                    {"locator": "PDF 1쪽 1번 표", "text": header}]
         client = Mock()
         client.run.return_value = Candidates(steps=[{"first": 4, "last": 4, "facts": None}])
-        with patch("ai.document.analyze.read_pdf", return_value=(sources, [])):
+        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
             sections, steps, _ = analyze_pdf(b"%PDF-test", client)
         prompt, data, _ = client.run.call_args.args
         self.assertEqual(prompt.name, "pdf_steps.md")
@@ -58,7 +58,7 @@ class PdfDedupTests(unittest.TestCase):
                    {"locator": "PDF 1쪽 1번 표", "text": header}]
         client = Mock()
         client.run.return_value = Candidates(steps=[])
-        with patch("ai.document.analyze.read_pdf", return_value=(sources, [])):
+        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
             analyze_pdf(b"%PDF-test", client)
         self.assertIn("카드 확인", client.run.call_args.args[1]["lines"][-1]["text"])
 

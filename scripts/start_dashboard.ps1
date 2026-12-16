@@ -14,7 +14,7 @@ try {
     if (-not $env:WISYNC_MODEL) { $env:WISYNC_MODEL = 'qwen3:4b' }
     if (-not $env:WISYNC_FONT) { $env:WISYNC_FONT = Join-Path $env:WINDIR 'Fonts\malgun.ttf' }
     Write-Host 'WI-sync dashboard: http://127.0.0.1:8765'
-    & $python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8765 --no-proxy-headers
+    & $python -m uvicorn Back_end.app.main:app --host 127.0.0.1 --port 8765 --no-proxy-headers
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard server stopped with an error.' }
 } finally {
     $env:WISYNC_ADMIN_PASSWORD = $originalPassword

@@ -8,7 +8,7 @@ import wave
 import httpx
 from PIL import Image
 
-from backend.app.llm_api import create_app
+from Back_end.app.llm_api import create_app
 
 
 class MediaTests(unittest.IsolatedAsyncioTestCase):

@@ -4,7 +4,7 @@ import unittest
 import httpx
 
 from ai.llm.local import OllamaClient
-from backend.app.llm_api import create_app
+from Back_end.app.llm_api import create_app
 
 
 class LocalApiTests(unittest.IsolatedAsyncioTestCase):

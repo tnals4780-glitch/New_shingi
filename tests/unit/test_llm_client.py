@@ -5,8 +5,8 @@ from unittest.mock import Mock
 
 import httpx
 
-from ai.agents.selection import PROMPTS, Plan, select
-from ai.document.extract import InputError
+from Back_end.app.agents.selection import PROMPTS, Plan, select
+from Back_end.app.documents.extract import InputError
 from ai.llm.local import LocalModel, LocalModelError, OllamaClient
 
 PROMPT = PROMPTS / "quiz.md"

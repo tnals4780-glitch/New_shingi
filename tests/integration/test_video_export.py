@@ -11,10 +11,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from ai.agents.video.resources import settings
+from Back_end.app.agents.video.resources import settings
 from ai.media import music
-from backend.app.llm_api import create_app as studio
-from backend.app.main import create_app as dashboard
+from Back_end.app.llm_api import create_app as studio
+from Back_end.app.main import create_app as dashboard
 
 
 class VideoExportTests(unittest.TestCase):
@@ -51,8 +51,8 @@ class VideoExportTests(unittest.TestCase):
         password = secrets.token_hex(12)
         self.enterContext(patch.dict(os.environ, WISYNC_DATA_DIR=str(self.root / 'app'),
                                      WISYNC_ADMIN_PASSWORD=password, WISYNC_MODEL='', WISYNC_ORIGIN='http://testserver'))
-        self.enterContext(patch('backend.app.training.service.LIBRARY', self.root))
-        self.enterContext(patch('backend.app.api.training.LIBRARY', self.root))
+        self.enterContext(patch('Back_end.app.training.service.LIBRARY', self.root))
+        self.enterContext(patch('Back_end.app.api.training.LIBRARY', self.root))
         client = self.enterContext(TestClient(dashboard()))
         self.assertEqual(client.get('/api/studio-assets?collection=A').status_code, 401)
         client.post('/api/login', json=dict(username='admin', password=password)).raise_for_status()
