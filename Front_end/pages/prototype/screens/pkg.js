@@ -68,7 +68,7 @@ Pages['/pkg'] = {
           <h1>판넬 조립 교육</h1>
           <p class="sub">위에서부터 순서대로 배워요. 강좌마다 교육 영상 → 미니게임 → 퀴즈 순서예요.</p>
           <div class="overall"><div class="row-between"><strong>${done} / ${COURSES.length} 강좌 완료</strong><span class="muted small">퀴즈를 모두 맞히면 다음 강좌가 열려요</span></div>
-            <div class="bar"><div style="width:${(done / COURSES.length) * 100}%"></div></div></div>
+            <div class="bar"><div data-w="${(done / COURSES.length) * 100}%"></div></div></div>
           <ol class="csteps">${COURSES.map(row).join('')}</ol>
           <p class="muted small note">학습 기록은 이 기기에만 저장돼요. 다른 기기에서는 처음부터 시작해요. · <a href="#/pkg/pretest">사전 평가 화면 보기</a></p>
         </div>
@@ -96,7 +96,7 @@ Pages['/pkg/video'] = {
               <div class="subtitle">토크 렌치를 40 N·m로 맞추고, ①번 볼트부터 조입니다.</div>
             </div>
             <div class="progress">
-              <div class="track"><div class="fill" style="width:${fill}%"></div>${ticks.map((t) => `<span class="tick" style="left:${t}%"></span>`).join('')}</div>
+              <div class="track"><div class="fill" data-w="${fill}%"></div>${ticks.map((t) => `<span class="tick" data-left="${t}%"></span>`).join('')}</div>
               <div class="row-between small"><span>노란 표시 = 작업 단계 경계 (눌러서 이동)</span><span>3 / 5단계</span></div>
             </div>
           </section>

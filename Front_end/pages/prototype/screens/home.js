@@ -17,8 +17,8 @@ Pages['/home'] = {
           <a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>
         </div>
         ${noStoreBanner()}
-        <ul class="list">
-          ${SAMPLE_JOBS.map((j) => `
+        <ul class="list" id="jobs">
+          ${LIVE ? '<li class="list-row muted">불러오는 중…</li>' : SAMPLE_JOBS.map((j) => `
             <li class="list-row">
               <span class="doc-icon">📄</span>
               <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}</div></div>
@@ -29,5 +29,34 @@ Pages['/home'] = {
         <p class="muted small">다운로드한 작업도 7일 동안은 남아 있어 다시 받을 수 있어요. 그 뒤에는 서버에서 지워지고 목록에서 사라져요.</p>
       </main>`
   },
-  mount: bindLogout,
+  async mount() {
+    bindLogout()
+    if (!LIVE) return
+    // 실제 목록: GET /api/manuals
+    const box = document.getElementById('jobs')
+    try {
+      const rows = await Api.manuals()
+      if (!document.body.contains(box)) return
+      box.innerHTML = rows.length ? rows.map((m) => {
+        const st = MANUAL_STATUS[m.status] || { label: m.status, tone: 'gray', next: '/review', btn: '열기' }
+        return `
+          <li class="list-row">
+            <span class="doc-icon">📄</span>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${ymd(m.created)} · ${esc(m.filename)}</div></div>
+            <span class="badge ${st.tone}">${st.label}</span>
+            <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
+          </li>`
+      }).join('') : '<li class="list-row muted">아직 올린 매뉴얼이 없어요. 오른쪽 위 버튼으로 시작해 주세요.</li>'
+      box.querySelectorAll('[data-id]').forEach((a) => {
+        const m = rows.find((r) => r.id === a.dataset.id)
+        a.onclick = () => {
+          Store.job = { id: m.id, name: m.process, rev: m.version }
+          reviewState = freshReview()
+          previewState = freshPreview()
+        }
+      })
+    } catch (err) {
+      box.innerHTML = `<li class="list-row"><span class="error">${esc(err.message)}</span></li>`
+    }
+  },
 }

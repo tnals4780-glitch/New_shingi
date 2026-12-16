@@ -44,6 +44,7 @@ Pages['/download'] = {
       return `
         ${header()}
         <main class="page narrow">
+          ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
           ${steps(4)}
           <div class="done-box">
             <div class="big-icon">✓</div>
@@ -62,6 +63,7 @@ Pages['/download'] = {
       return `
         ${header()}
         <main class="page narrow">
+          ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
           ${steps(4)}
           <div class="done-box">
             <div class="big-icon">✓</div>
@@ -83,6 +85,7 @@ Pages['/download'] = {
     return `
       ${header()}
       <main class="page narrow">
+        ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
         ${steps(3)}
         <h1>다운로드</h1>
         <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 받은 뒤 7일 동안 다시 받을 수 있고, 그다음 서버에서 자동으로 지워져요.</p>

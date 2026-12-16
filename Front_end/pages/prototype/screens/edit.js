@@ -106,6 +106,7 @@ Pages['/edit'] = {
     return `
       ${header()}
       <main class="page">
+        ${mockBanner('직접 수정 저장')}
         ${steps(s.tab === 'text' ? 1 : 2)}
         <div class="title-row">
           <div>

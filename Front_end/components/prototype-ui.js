@@ -35,5 +35,5 @@ function ph(label, cls = '') {
 // 로그아웃 버튼 연결 (로그인 후 화면마다 호출)
 function bindLogout() {
   const el = document.getElementById('logout')
-  if (el) el.onclick = () => { sessionStorage.clear() }
+  if (el) el.onclick = () => { if (LIVE) Api.logout(); sessionStorage.clear() }
 }
