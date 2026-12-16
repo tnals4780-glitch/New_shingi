@@ -66,7 +66,7 @@ input { font: inherit; }
 .ph { display: flex; align-items: center; justify-content: center; color: #888; font-size: 14px; border: 1px solid #ccc; border-radius: 6px;
   background: repeating-linear-gradient(135deg, #e3e5e9 0 14px, #eceef1 14px 28px); }
 .bar { height: 8px; background: #dde0e5; border-radius: 99px; overflow: hidden; margin: 8px 0; }
-.bar > div { width: 0; height: 100%; background: #4b5363; transition: width .15s; }
+.bar > div { height: 100%; background: #4b5363; transition: width .15s; }
 
 /* 표 */
 .table { width: 100%; border-collapse: collapse; margin-top: 20px; background: #fff; }

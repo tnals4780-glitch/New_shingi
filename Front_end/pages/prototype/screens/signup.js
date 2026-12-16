@@ -1,0 +1,52 @@
+// COM_SIGNUP_01 회원가입 (일반 회원가입)
+// 회사·사번 없이 이메일을 아이디로 쓰는 일반 가입이다.
+Pages['/signup'] = {
+  title: '회원가입',
+  render() {
+    return `
+      <main class="login">
+        <form class="login-box wide" id="form" novalidate>
+          <div class="login-title">회원가입</div>
+          <div class="sub center">이메일로 간단하게 가입해요.</div>
+          <label>이메일 (아이디)<input id="email" type="email" placeholder="name@example.com" autocomplete="email" /></label>
+          <div class="two">
+            <label>비밀번호<input id="pw" type="password" placeholder="8자 이상, 영문+숫자" autocomplete="new-password" /></label>
+            <label>비밀번호 확인<input id="pw2" type="password" placeholder="한 번 더" autocomplete="new-password" /></label>
+          </div>
+          <label>이름<input id="name" placeholder="홍길동" autocomplete="name" /></label>
+          <label>휴대폰 번호 (선택)<input id="phone" type="tel" placeholder="010-0000-0000" autocomplete="tel" /></label>
+          <div class="agree">
+            <label class="check all"><input type="checkbox" id="agreeAll" /> 전체 동의</label>
+            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 서비스 이용약관 동의 (필수)</label>
+            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 개인정보 수집·이용 동의 (필수)</label>
+            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 올린 매뉴얼과 결과물은 다운로드 7일 뒤 삭제되며 보관되지 않음을 확인 (필수)</label>
+            <label class="check"><input type="checkbox" class="ag" /> 새 기능·이벤트 소식 받기 (선택)</label>
+          </div>
+          <div class="error" id="error"></div>
+          <button class="btn primary big">가입하기</button>
+          <div class="center small">이미 가입했나요? <a href="#/login"><b>로그인</b></a></div>
+        </form>
+      </main>`
+  },
+  mount() {
+    const $ = (id) => document.getElementById(id)
+    const fail = (msg) => ($('error').textContent = msg)
+    const boxes = [...document.querySelectorAll('.ag')]
+    // 전체 동의: 누르면 모두 체크/해제, 하나라도 빠지면 전체 동의 해제
+    $('agreeAll').onchange = (e) => boxes.forEach((b) => (b.checked = e.target.checked))
+    boxes.forEach((b) => (b.onchange = () => ($('agreeAll').checked = boxes.every((x) => x.checked))))
+
+    $('form').onsubmit = (e) => {
+      e.preventDefault()
+      const email = $('email').value.trim()
+      if (!email || !$('pw').value || !$('pw2').value || !$('name').value.trim()) return fail('필수 칸을 모두 채워 주세요.')
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('이메일 형식이 맞지 않아요.')
+      if (email === 'test@test.com') return fail('이미 가입된 이메일이에요.') // 시제품: 중복 예시
+      if ($('pw').value.length < 8 || !/[A-Za-z]/.test($('pw').value) || !/\d/.test($('pw').value)) return fail('비밀번호는 영문과 숫자를 섞어 8자 이상이에요.')
+      if ($('pw').value !== $('pw2').value) return fail('비밀번호가 서로 달라요.')
+      if (boxes.some((b) => b.dataset.need && !b.checked)) return fail('필수 항목에 동의해 주세요.')
+      Store.company = { name: '', manager: $('name').value.trim(), email }
+      go('/home')
+    }
+  },
+}
