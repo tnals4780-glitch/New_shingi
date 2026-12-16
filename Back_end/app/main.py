@@ -10,8 +10,9 @@ from fastapi.staticfiles import StaticFiles
 
 from Back_end.app.agents.registry import GENERATORS, resolve
 from Back_end.app.agents.video.theme import THEMES
+from Back_end.app.agents.video.resources import settings
 from Back_end.app.documents.extract import InputError
-from ai.llm.local import LocalModel
+from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
 from database.db.training import Repository
@@ -34,11 +35,10 @@ def create_app():
         if not repo.one("SELECT username FROM users WHERE username='admin'"):
             repo.execute('INSERT INTO users VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
-        model = LocalModel(int(os.getenv('WISYNC_MODEL_PORT', '8080')), llm_name) if llm_name else None
-        renderer = (os.getenv('WISYNC_FFMPEG', 'ffmpeg'), os.getenv('WISYNC_PIPER'),
-                    os.getenv('WISYNC_VOICE_MODEL'),
-                    os.getenv('WISYNC_FONT', '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'),
-                    os.getenv('WISYNC_VIDEO_THEME', 'default'))
+        client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
+        port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')
+        model = client(int(port), llm_name) if llm_name else None
+        renderer = settings()
         if bool(renderer[1]) != bool(renderer[2]):
             raise RuntimeError('로컬 TTS 실행 파일과 음성 모델을 함께 설정해 주세요.')
         if renderer[2]:

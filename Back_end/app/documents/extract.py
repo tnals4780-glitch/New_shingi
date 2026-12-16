@@ -1,7 +1,9 @@
 import re
+from collections import Counter
 from pathlib import Path
 
-MAX_PAGES = 80
+MAX_PAGES = 300
+MAX_PDF_TEXT = MAX_PAGES * 4_000
 MAX_TEXT = 110_000
 MAX_ASSETS = 32
 MAX_PIXELS = 12_000_000
@@ -41,25 +43,44 @@ def extract(name, data):
         raise InputError('PDF, TXT, MD 파일만 등록할 수 있습니다.')
     if not sections:
         raise InputError('읽을 수 있는 텍스트가 없습니다. 스캔 PDF에는 별도의 로컬 OCR이 필요합니다.')
-    if sum(len(section['text']) for section in sections) > MAX_TEXT:
+    if extension != '.pdf' and sum(len(section['text']) for section in sections) > MAX_TEXT:
         raise InputError('본문이 처리 한도를 넘었습니다. 시범 공정 단위로 나누어 등록해 주세요.')
     return sections, assets
 
 
-def read_pdf(data):
+def table_rows(page, table):
+    """Recover underscores split onto a separate line by table extraction."""
+    for cells, layout in zip(table.extract(), table.rows, strict=True):
+        row = []
+        for text, box in zip(cells, layout.cells, strict=True):
+            text = text or ''
+            if box and '_' in text and '\n' in text:
+                # Only accept a different reading order with exactly the same glyphs.
+                source = page.get_textbox(box).strip()
+                if Counter(''.join(text.split())) == Counter(''.join(source.split())):
+                    text = source
+            row.append(text.replace('\n', ' '))
+        yield ' | '.join(row)
+
+
+def read_pdf(data, *, include_images=True, warnings=None):
     # Text-only workflows and agent validation do not need the PDF runtime.
     try:
-        import fitz
+        import pymupdf as fitz
     except ImportError as exc:
         raise InputError('PDF 추출에는 PyMuPDF가 필요합니다. 설치 스크립트를 확인하세요.') from exc
 
     sections, assets = [], []
     seen_images = set()
+    text_length = 0
     try:
         with fitz.open(stream=data, filetype='pdf') as pdf:
-            if pdf.needs_pass or len(pdf) > MAX_PAGES:
-                raise InputError('암호가 없고 80쪽 이하인 PDF를 사용해 주세요.')
+            if pdf.needs_pass:
+                raise InputError('암호가 없는 PDF를 사용해 주세요.')
+            if not 1 <= len(pdf) <= MAX_PAGES:
+                raise InputError(f'PDF는 1~{MAX_PAGES}쪽까지 분석할 수 있습니다. 현재 {len(pdf)}쪽입니다.')
             for i, page in enumerate(pdf, 1):
+                page_start = len(sections)
                 value = page.get_text(sort=True).strip()
                 if not value:
                     raise InputError(f'{i}쪽의 텍스트를 읽을 수 없습니다. 검색 가능한 PDF로 변환해 주세요.')
@@ -67,13 +88,21 @@ def read_pdf(data):
                 locator = f'PDF {i}쪽'
                 sections.append({'locator': locator, 'text': value})
                 try:
-                    for table in page.find_tables().tables[:6]:
-                        rows = [' | '.join((part or '').replace('\n', ' ') for part in row)
-                                for row in table.extract()]
+                    tables = page.find_tables().tables
+                    if len(tables) > 6 and warnings is not None:
+                        warnings.append(f'{locator}: 표 6개를 초과했습니다. 나머지는 본문에서 확인하세요.')
+                    for number, table in enumerate(tables[:6], 1):
+                        rows = list(table_rows(page, table))
                         if rows:
-                            sections.append({'locator': f'{locator} 표', 'text': '\n'.join(rows)})
+                            sections.append({'locator': f'{locator} {number}번 표', 'text': '\n'.join(rows)})
                 except (ValueError, RuntimeError, IndexError, TypeError):
-                    pass
+                    if warnings is not None:
+                        warnings.append(f'{locator}: 표 자동 추출을 확인하세요.')
+                text_length += sum(len(section['text']) for section in sections[page_start:])
+                if text_length > MAX_PDF_TEXT:
+                    raise InputError(f'PDF 본문과 표가 {MAX_PDF_TEXT:,}자를 초과합니다. 공정별로 나누어 등록하세요.')
+                if not include_images:
+                    continue
                 for ref, _, width, height, *_ in page.get_images():
                     if ref in seen_images or len(assets) >= MAX_ASSETS or width * height > MAX_PIXELS:
                         continue
