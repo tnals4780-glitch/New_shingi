@@ -2,13 +2,13 @@
 
 WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, 담당자가 검수한 작업 기준을 신입 작업자 교육에 활용하는 프로젝트입니다.
 
-- 저장소 — https://github.com/nabarou-crypto/WI-sync
-- 브랜치 목록 — https://github.com/nabarou-crypto/WI-sync/branches
-- Pull Requests — https://github.com/nabarou-crypto/WI-sync/pulls
+- 저장소 — https://github.com/tnals4780-glitch/New_shingi
+- 브랜치 목록 — https://github.com/tnals4780-glitch/New_shingi/branches
+- Pull Requests — https://github.com/tnals4780-glitch/New_shingi/pulls
 
 ## 팀원용 로컬 AI 빠른 시작 · Windows
 
-저장소를 내려받은 뒤 `WI-sync` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3 4B 모델에 약 2.5GB의 공간이 필요합니다.
+저장소를 내려받은 뒤 `New_shingi` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3 4B 모델에 약 2.5GB의 공간이 필요합니다.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
@@ -22,28 +22,33 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 서버 주소는 `http://127.0.0.1:11435`입니다. 종료하려면 Ctrl+C를 누르세요. [설치 과정과 오류 해결](scripts/README.md)에서 자세한 내용을 확인할 수 있습니다.
 
-**`main`에 반영하려면 담당 브랜치에 푸시한 뒤 Pull Request(PR)를 만드세요.** 필수 리뷰 승인은 0건입니다. 병합 권한이 있으면 본인이 만든 PR도 직접 병합할 수 있습니다.
+**작업은 담당 브랜치에 푸시한 뒤 `dev`로 Pull Request(PR)를 만드세요. `main`에는 `dev`에서만 올립니다.** 필수 리뷰 승인은 0건입니다. 병합 권한이 있으면 본인이 만든 PR도 직접 병합할 수 있습니다.
 
 처음 참여하는 팀원은 GitHub 공동 작업자 초대를 수락해야 담당 브랜치에 변경 사항을 올릴 수 있습니다.
 
-## 1. 담당 브랜치 확인
+## 1. 브랜치와 담당 폴더
 
-| 브랜치 | 담당 업무 |
-| --- | --- |
-| `main` | 최종 통합 및 배포 기준 |
-| `feature/frontend` | 웹 화면, UI/UX, API 연동 |
-| `feature/backend` | FastAPI, 서버, 비즈니스 로직 |
-| `feature/ai` | LLM, 프롬프트, AI 데이터 처리 |
-| `feature/database` | PostgreSQL 설계, DB 연동 및 마이그레이션 |
-| `feature/docs` | 기획서, 설계서, 프로젝트 문서 |
+| 브랜치 | 담당 폴더 | 담당 업무 | 담당자 |
+| --- | --- | --- | --- |
+| `main` | - | 최종 통합 및 배포 기준 (직접 푸시 금지) | - |
+| `dev` | - | 역할별 작업을 모아 확인하는 통합 브랜치 | - |
+| `PM` | [PM/](PM/README.md) | 기획서, 요구사항, 설계·진행 문서 | |
+| `Front_end` | [Front_end/](Front_end/README.md) | 웹 화면, UI/UX, API 연동 | |
+| `Back_end` | [Back_end/](Back_end/README.md) | FastAPI, PDF 추출, 콘텐츠 생성, 서버 | |
+| `database` | [database/](database/README.md) | DB 연결, 조회·저장, 마이그레이션 | |
+| `Searching` | [Searching/](Searching/README.md) | 자료 조사, AI 평가 사례, TTS·영상 인식 검토 | |
+
+공용 폴더는 [ai/](ai/README.md)(프롬프트·LLM 연결), `scripts/`, `tests/`, `.agents/`입니다. 공용 폴더를 바꿀 때는 팀에 먼저 알립니다.
+
+흐름은 `담당 브랜치 → (PR) → dev → (PR) → main`입니다. 모든 브랜치에는 전체 프로젝트가 들어 있고, 각자 담당 폴더를 중심으로 수정합니다.
 
 ## 2. 프로젝트 내려받기
 
-처음 한 번만 터미널에서 실행합니다. 이미 프로젝트를 내려받았다면 기존 `WI-sync` 폴더에서 다음 단계로 넘어가세요.
+처음 한 번만 터미널에서 실행합니다. 이미 프로젝트를 내려받았다면 기존 `New_shingi` 폴더에서 다음 단계로 넘어가세요.
 
 ```bash
-git clone https://github.com/nabarou-crypto/WI-sync.git
-cd WI-sync
+git clone https://github.com/tnals4780-glitch/New_shingi.git
+cd New_shingi
 code .
 ```
 
@@ -58,11 +63,11 @@ git fetch origin
 아래에서 본인 담당 명령 **한 줄만** 실행하세요.
 
 ```bash
-git switch feature/frontend
-git switch feature/backend
-git switch feature/ai
-git switch feature/database
-git switch feature/docs
+git switch PM
+git switch Front_end
+git switch Back_end
+git switch database
+git switch Searching
 ```
 
 `git branch --show-current`로 현재 브랜치가 본인 담당 브랜치인지 확인합니다.
@@ -74,14 +79,14 @@ git switch feature/docs
 ```bash
 git fetch origin
 git pull --ff-only
-git merge origin/main
+git merge origin/dev
 ```
 
-이 순서로 원격 담당 브랜치의 변경 사항을 받은 뒤 최신 `main`을 현재 브랜치에 반영합니다. 명령이 실패하거나 충돌이 생기면 다음 명령을 멈추고 `git status` 결과를 담당자와 공유하세요.
+이 순서로 원격 담당 브랜치의 변경 사항을 받은 뒤 최신 `dev`를 현재 브랜치에 반영합니다. 명령이 실패하거나 충돌이 생기면 다음 명령을 멈추고 `git status` 결과를 담당자와 공유하세요.
 
 ### 개인 환경 설정과 Git 제외 규칙
 
-위 동기화를 마친 뒤 `WI-sync` 루트에서 설정합니다. 팀은 [`.env.example`](.env.example)에 환경변수 이름을 공유하고, 각자 로컬 `.env`에 실제 값을 입력합니다.
+위 동기화를 마친 뒤 `New_shingi` 루트에서 설정합니다. 팀은 [`.env.example`](.env.example)에 환경변수 이름을 공유하고, 각자 로컬 `.env`에 실제 값을 입력합니다.
 
 **처음 설정할 때** Windows PowerShell에서 아래 명령을 실행하세요. 기존 `.env`가 있으면 그대로 유지합니다.
 
@@ -118,14 +123,14 @@ git ls-files -- .env
 
 ```bash
 git status
-git add frontend/
+git add Front_end/
 git diff --cached --name-only
 git diff --cached
 git commit -m "feat: 로그인 화면 구현"
-git push origin feature/frontend
+git push origin Front_end
 ```
 
-마지막 줄의 `feature/frontend`를 본인 담당 브랜치로 바꾸세요. DB 담당자는 변경 내용에 따라 `backend/app/db/` 또는 `infra/migrations/`의 관련 파일을 선택합니다.
+`git add`의 폴더와 마지막 줄의 브랜치 이름을 본인 담당으로 바꾸세요. 담당 폴더 이름과 브랜치 이름은 같습니다.
 
 ### 커밋 메시지 규칙
 
@@ -142,7 +147,7 @@ git push origin feature/frontend
 ## 5. Pull Request 올리기
 
 1. GitHub의 Pull Requests 페이지에서 **New pull request**를 클릭합니다.
-2. **base**는 `main`, **compare**는 본인이 방금 푸시한 담당 브랜치로 지정합니다.
+2. **base**는 `dev`, **compare**는 본인이 방금 푸시한 담당 브랜치로 지정합니다.
 3. 변경 파일과 커밋을 확인하고 **Create pull request**를 클릭합니다.
 4. 제목과 본문을 작성한 뒤 **Create pull request**로 제출합니다.
 5. 팀 채팅방에 PR 링크를 공유합니다. 리뷰가 필요하면 관련 담당자에게 요청하세요.
@@ -173,52 +178,46 @@ PR 제목 예시 — [Frontend] 로그인 및 회원가입 화면 구현
 
 GitHub 공식 PR 작성 가이드 — https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request
 
-## 6. PR을 main에 병합하기
+## 6. dev와 main에 병합하기
 
-보호된 `main` 브랜치에는 직접 푸시, 강제 푸시, 브랜치 삭제가 차단됩니다. **PR은 필수이고 코드 리뷰는 선택 사항입니다.**
+1. 담당 브랜치 → `dev` PR에서 **Files changed**의 변경 내용을 검토하고 충돌이 없는지 확인합니다. 충돌은 담당 브랜치에서 해결한 뒤 다시 푸시합니다.
+2. **Merge pull request** → **Confirm merge**를 누릅니다.
+3. `dev`에서 동작을 확인한 뒤 **base `main`**, **compare `dev`** PR을 만들어 병합합니다.
 
-1. PR에서 병합 대상이 `main`인지 확인하고 **Files changed**에서 변경 내용을 검토합니다.
-2. **Conversation** 탭에서 충돌이나 병합을 막는 조건이 없는지 확인합니다. 충돌이 있으면 담당 브랜치에서 해결하고 다시 푸시합니다.
-3. **Merge pull request**를 누른 뒤 **Confirm merge**를 선택합니다.
-4. PR에 **Merged**가 표시되면 GitHub의 `main`에 반영된 것입니다. 다음 작업을 위해 담당 브랜치를 유지하세요.
+`main`에는 직접 푸시, 강제 푸시, 브랜치 삭제를 하지 않습니다. 병합 뒤에도 담당 브랜치는 지우지 않습니다.
 
-- 수정 요청을 받으면 같은 담당 브랜치에서 수정한 뒤 다시 커밋하고 푸시합니다. 기존 PR에 변경 사항이 자동으로 반영됩니다.
-- 같은 브랜치에 여러 명이 푸시하면 열린 PR에 함께 포함됩니다. 작업 범위와 푸시 시점을 먼저 맞춰 주세요.
-
-### 병합 후 로컬 main 최신화
-
-커밋하지 않은 변경 사항이 없는지 `git status`로 확인한 뒤 실행하세요.
+### 병합 후 로컬 dev 최신화
 
 ```bash
-git switch main
-git pull --ff-only origin main
+git switch dev
+git pull --ff-only origin dev
 ```
 
 다음 작업은 본인 담당 브랜치로 돌아가 3절의 동기화 절차부터 시작합니다.
 
 ## 7. 개발 전 읽을 문서
 
-교육 콘텐츠 관련 폴더와 역할은 정리된 상태입니다. 기능별 구현 여부는 [진행 현황](docs/PROGRESS.md)에서 확인하세요.
+교육 콘텐츠 관련 폴더와 역할은 정리된 상태입니다. 기능별 구현 여부는 [진행 현황](PM/docs/PROGRESS.md)에서 확인하세요.
 
 | 작업 | 시작 문서 |
 | --- | --- |
 | 공통 모델 호출, 역할별 프롬프트, 평가 | [AI 구성](ai/README.md) |
-| API 요청, 승인 확인, 백그라운드 작업 | [백엔드 구성](backend/README.md) |
-| 미니게임, 교육 영상, 퀴즈 화면 | [프론트엔드 구성](frontend/README.md) |
+| API 요청, 승인 확인, 백그라운드 작업 | [백엔드 구성](Back_end/README.md) |
+| 미니게임, 교육 영상, 퀴즈 화면 | [프론트엔드 구성](Front_end/README.md) |
 
 ### 공통 기준
 
 - [AGENTS.md](AGENTS.md) — 프로젝트 공통 개발 규칙
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 폴더 구조와 역할
-- [docs/PROGRESS.md](docs/PROGRESS.md) — 진행 현황
-- [docs/PRD.md](docs/PRD.md) — 요구사항 작성 틀
+- [PM/docs/ARCHITECTURE.md](PM/docs/ARCHITECTURE.md) — 폴더 구조와 역할
+- [PM/docs/PROGRESS.md](PM/docs/PROGRESS.md) — 진행 현황
+- [PM/docs/PRD.md](PM/docs/PRD.md) — 요구사항 작성 틀
 
 ## 8. 팀 공통 주의사항
 
-- `main`에 직접 푸시하거나 `git push --force`를 사용하지 않습니다.
+- `main`·`dev`에 직접 푸시하거나 `git push --force`를 사용하지 않습니다.
 - 다른 팀원의 담당 코드, API 또는 DB 구조를 변경하기 전에 관련 담당자와 협의합니다.
 - 공개 저장소입니다. API 키, 비밀번호, 기기 인증서, `.env`, 기업 원본 자료, 개인정보는 업로드하지 않습니다. PR에 첨부할 화면과 로그도 확인합니다.
-- Secret Scanning과 Push Protection이 활성화되어 있습니다. 비밀정보 탐지로 푸시가 차단되면 해당 값을 포함한 커밋을 수정한 뒤 다시 푸시하세요.
+- GitHub의 비밀정보 탐지로 푸시가 차단되면 해당 값을 포함한 커밋을 수정한 뒤 다시 푸시하세요.
 - `venv/`, `node_modules/`, 로컬 DB 파일은 커밋에서 제외합니다.
 - AI 코딩 도구를 사용할 때도 `AGENTS.md`의 규칙을 따릅니다.
 - PR을 제출하기 전에 변경한 기능을 테스트하고 결과를 기록합니다.

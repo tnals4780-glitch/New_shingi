@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath $python)) {
 if ($LASTEXITCODE -ne 0) { throw 'Expected Python 3.11-3.14 in .venv' }
 
 Write-Host '[2/4] Python packages'
-& $python -m pip --disable-pip-version-check install --quiet -r (Join-Path $root 'backend\requirements.txt')
+& $python -m pip --disable-pip-version-check install --quiet -r (Join-Path $root 'Back_end\requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
 & $python -m pip check
 if ($LASTEXITCODE -ne 0) { throw 'Dependency conflict in .venv' }

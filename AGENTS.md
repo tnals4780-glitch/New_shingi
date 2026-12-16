@@ -29,25 +29,30 @@
 
 ## 저장소 구조
 
-- `frontend/`는 HTML·CSS·JavaScript 화면, 공용 UI, API 호출과 장비 데이터 형식을 관리합니다.
-- `backend/`는 FastAPI와 PostgreSQL을 사용해 PDF 추출, 검수, 교육 콘텐츠, 장비 등록·수집·명령 처리를 담당합니다.
-- `ai/`는 프롬프트, LLM 호출, 초안 생성 에이전트와 평가셋을 관리합니다.
-- `contracts/`는 장비 상태·센서 이벤트·명령·실행 결과의 공용 스키마와 버전을 관리합니다.
-- `infra/`는 Docker, 로컬 MQTT 브로커와 DB 마이그레이션을 관리합니다.
-- `docs/`는 제품 요구사항, 구조, 진행 상황, 하드웨어·프로토콜·안전 절차를 관리합니다.
+폴더는 담당 역할을 기준으로 나누며, 담당 브랜치 이름은 폴더 이름과 같습니다.
+
+- `PM/`은 제품 요구사항, 구조, 진행 상황, 하드웨어·프로토콜·안전 문서(`PM/docs/`)를 관리합니다.
+- `Front_end/`는 HTML·CSS·JavaScript 화면, 공용 UI, API 호출과 장비 데이터 형식을 관리합니다.
+- `Back_end/`는 FastAPI로 PDF 추출(`app/documents/`), 검수, 교육 콘텐츠 생성(`app/agents/`), 장비 처리를 담당합니다. 공용 계약(`contracts/`)과 실행 환경(`infra/`)도 여기에 둡니다.
+- `database/`는 DB 접근 코드(`db/`)와 마이그레이션(`migrations/`)을 관리합니다.
+- `Searching/`은 자료 조사, AI 평가 사례, TTS와 작업 위치 인식 검토를 담당합니다.
+
+아래는 담당 구분 없이 함께 쓰는 공용 폴더입니다.
+
+- `ai/`는 AI 연동 공용 영역으로 프롬프트, 로컬 LLM 호출, 모델 저장 위치를 관리합니다.
+- `scripts/`는 설치와 실행 스크립트, `tests/`는 단위·통합·SIL 검증을 관리합니다.
 - `.agents/`는 리뷰 규칙, 반복 작업 절차, 훅과 MCP 권한을 관리합니다.
-- `tests/`는 단위·통합·펌웨어 단위·SIL 검증을 관리합니다.
-- `physical/`은 장비 도입 단계에 추가할 영역입니다. 장비별 펌웨어, 하드웨어 자료, 공용 통신 코드와 Mock 디바이스를 둡니다.
-- 확정 폴더와 제외 사유는 [아키텍처 문서](docs/ARCHITECTURE.md)에 기록합니다.
+- `physical/`은 장비 도입 단계에 추가할 영역입니다.
+- 확정 폴더와 제외 사유는 [아키텍처 문서](PM/docs/ARCHITECTURE.md)에 기록합니다.
 
 ## 폴더별 변경 규칙
 
-- `contracts/`의 장비 스키마를 바꿀 때 `backend/schemas/`, `frontend/types/`, 해당 `physical/` 펌웨어를 같은 변경에서 수정합니다. 펌웨어 도입 전에는 메시지 요구사항을 `docs/PROTOCOL.md`에 기록하고 첫 펌웨어 구현에 반영합니다.
-- `physical/` 코드는 `backend/` 코드를 직접 import하지 않습니다. 장비와 서버는 `contracts/`에서 정의한 메시지 형식으로만 통신합니다.
-- 장비로 발행하는 모든 명령은 `backend/app/devices/command_guard.py`의 검증을 반드시 거칩니다. 프론트엔드의 제어 요청은 백엔드 API로 전달하고, AI의 판단은 분석 결과로 전달합니다.
-- 실장비 펌웨어 업로드, 실장비 시리얼 쓰기, 실제 장비로 전달되는 MQTT 명령 발행은 사람의 명시적 승인 없이 실행하지 않습니다. 실장비 도입 시 `docs/SAFETY.md`에 점검·정지 절차를 기록합니다.
+- `Back_end/contracts/`의 장비 스키마를 바꿀 때 `Back_end/schemas/`, `Front_end/types/`, 해당 `physical/` 펌웨어를 같은 변경에서 수정합니다. 펌웨어 도입 전에는 메시지 요구사항을 `PM/docs/PROTOCOL.md`에 기록하고 첫 펌웨어 구현에 반영합니다.
+- `physical/` 코드는 `Back_end/` 코드를 직접 import하지 않습니다. 장비와 서버는 `Back_end/contracts/`에서 정의한 메시지 형식으로만 통신합니다.
+- 장비로 발행하는 모든 명령은 `Back_end/app/devices/command_guard.py`의 검증을 반드시 거칩니다. 프론트엔드의 제어 요청은 백엔드 API로 전달하고, AI의 판단은 분석 결과로 전달합니다.
+- 실장비 펌웨어 업로드, 실장비 시리얼 쓰기, 실제 장비로 전달되는 MQTT 명령 발행은 사람의 명시적 승인 없이 실행하지 않습니다. 실장비 도입 시 `PM/docs/SAFETY.md`에 점검·정지 절차를 기록합니다.
 - `ai/`에서 프롬프트나 구조화 결과를 바꾸면 관련 평가셋과 담당자 검수에 필요한 원문 위치 표현을 함께 확인합니다.
-- `infra/migrations/`에서 DB 구조를 변경할 때 기존 데이터 보존과 복구 방법을 확인합니다. 실제 비밀키와 기기 인증서는 커밋하지 않으며 `.env.example`에는 변수 이름만 적습니다. 토픽이나 명령 형식이 달라지면 `docs/PROTOCOL.md`도 갱신합니다.
+- `database/migrations/`에서 DB 구조를 변경할 때 기존 데이터 보존과 복구 방법을 확인합니다. 실제 비밀키와 기기 인증서는 커밋하지 않으며 `.env.example`에는 변수 이름만 적습니다. 토픽이나 명령 형식이 달라지면 `PM/docs/PROTOCOL.md`도 갱신합니다.
 
 ## 영역별 예정 검증 명령어
 
@@ -56,8 +61,8 @@
 | 영역 | 예정 명령과 검증 범위 |
 | --- | --- |
 | 백엔드·공용 계약 | 저장소 루트에서 `python -m pytest tests/unit tests/integration`으로 API·PostgreSQL·MQTT와 메시지 형식 검증 |
-| 프론트엔드 | `frontend/`에 도구와 스크립트를 구성한 뒤 해당 폴더에서 `npm run lint`, `npm run build`로 HTML·CSS·JavaScript 검사 및 빌드 |
-| AI | 저장소 루트에서 `python -m pytest tests/unit`으로 구조화 결과 검증을 실행하고 `ai/evaluations/`의 기대값과 비교 |
+| 프론트엔드 | `Front_end/`에 도구와 스크립트를 구성한 뒤 해당 폴더에서 `npm run lint`, `npm run build`로 HTML·CSS·JavaScript 검사 및 빌드 |
+| AI | 저장소 루트에서 `python -m pytest tests/unit`으로 구조화 결과 검증을 실행하고 `Searching/evaluations/`의 기대값과 비교 |
 | 펌웨어 | 장비 폴더와 호스트 테스트 환경을 추가한 뒤 `pio test -e native`로 실장비 없이 펌웨어 단위 테스트 실행 |
 | SIL | Mock 장비를 추가한 뒤 저장소 루트에서 `python -m pytest tests/sil`로 연결 유실·명령 만료·응답 흐름 검증 |
-| 인프라 | Compose 구성을 추가한 뒤 `docker compose -f infra/docker/docker-compose.yml config --quiet`로 구성 검증 |
+| 인프라 | Compose 구성을 추가한 뒤 `docker compose -f Back_end/infra/docker/docker-compose.yml config --quiet`로 구성 검증 |

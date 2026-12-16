@@ -13,7 +13,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 위 옵션은 해당 PowerShell 프로세스에만 적용됩니다. 조직에서 스크립트 실행이나 프로그램 설치를 제한하면 관리자가 승인한 환경에서 실행하세요.
 
 1. Python 3.11~3.14를 확인합니다. 지원 버전이 없으면 WinGet으로 Python 3.12 설치를 요청합니다.
-2. 프로젝트의 `.venv`를 만들거나 재사용하고 [패키지 목록](../backend/requirements.txt)에 따라 설치한 뒤 의존성 충돌을 검사합니다. PDF 추출용 PyMuPDF와 이미지 처리용 Pillow도 포함합니다. 가상환경을 따로 활성화할 필요가 없습니다.
+2. 프로젝트의 `.venv`를 만들거나 재사용하고 [패키지 목록](../Back_end/requirements.txt)에 따라 설치한 뒤 의존성 충돌을 검사합니다. PDF 추출용 PyMuPDF와 이미지 처리용 Pillow도 포함합니다. 가상환경을 따로 활성화할 필요가 없습니다.
 3. Ollama가 없으면 WinGet 설치를 요청합니다. 필요한 경우 설치 화면에서 약관과 대상 프로그램을 확인하세요. 기존 `.env`는 유지하고 없을 때만 예시 파일을 복사합니다.
 4. [프로젝트 전용 모델 저장소](../ai/models/README.md)를 준비하고 임시 서버로 모델 식별값과 실제 응답을 확인합니다. `Inference OK`와 `Setup OK`가 나오면 성공입니다. 임시 서버는 종료됩니다.
 
@@ -31,7 +31,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 기대 출력은 `qwen3:4b`입니다. 프로젝트용 Ollama 주소는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다.
 
-SQL 없이 [FastAPI 연결 및 콘텐츠 생성](../backend/README.md)을 시험하려면 Ollama를 켜 둔 채 다른 터미널에서 다음 명령을 실행하고 [Swagger UI](http://127.0.0.1:8000/docs)를 엽니다.
+SQL 없이 [FastAPI 연결 및 콘텐츠 생성](../Back_end/README.md)을 시험하려면 Ollama를 켜 둔 채 다른 터미널에서 다음 명령을 실행하고 [Swagger UI](http://127.0.0.1:8000/docs)를 엽니다.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1

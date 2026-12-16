@@ -13,8 +13,8 @@ import fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from ai.document.extract import InputError
-from backend.app.main import create_app
+from Back_end.app.documents.extract import InputError
+from Back_end.app.main import create_app
 
 
 class TrainingFlow(unittest.TestCase):

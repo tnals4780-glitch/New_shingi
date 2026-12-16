@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.app.db.training import MIGRATIONS, Repository
+from database.db.training import MIGRATIONS, Repository
 
 
 class SchemaUpgrade(unittest.TestCase):
