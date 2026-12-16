@@ -7,8 +7,8 @@ function header() {
   return `
     <header class="topbar">
       <a href="#/home" class="logo">WI-Sync</a>
-      <span class="role">${c.name}</span>
-      <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download')}">변환 작업</a></nav>
+      ${c.name ? `<span class="role">${c.name}</span>` : ''}
+      <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a></nav>
       <div class="spacer"></div>
       <span class="me">${c.manager || ''} 님</span>
       <a href="#/login" class="logout" id="logout">로그아웃</a>
@@ -25,7 +25,7 @@ function steps(current) {
 
 // "우리는 보관하지 않아요" 안내 띠
 function noStoreBanner() {
-  return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 결과물은 다운로드 후 삭제돼요. 다운로드하지 않으면 24시간 뒤 자동 삭제돼요.</div>`
+  return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 결과물은 보관하지 않아요. 다운로드한 뒤 7일 동안 다시 받을 수 있고, 그다음 자동 삭제돼요. 받지 않아도 7일 뒤 삭제돼요.</div>`
 }
 
 function ph(label, cls = '') {

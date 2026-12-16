@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WI-Sync 화면 슬라이드</title>
+<meta name="claude:search" content="WI-Sync B2B 웹 시제품의 화면을 발표 자료처럼 한 장씩 넘겨 보는 슬라이드 보기. PC 화면 전부, 태블릿 화면 전부, 모바일 화면 전부 순서로 보여 주고, 버튼 하나로 실제 시제품 화면으로 오갈 수 있다.">
+<link rel="stylesheet" href="../../styles/prototype-fonts.css" />
+<style>
+:root{--primary:#0f62fe;--ink:#161616;--muted:#525252;--s1:#f4f4f4;--s2:#e0e0e0;--line:#e0e0e0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#262626;color:var(--ink);font:16px/1.5 'IBM Plex Sans KR','Malgun Gothic',sans-serif;letter-spacing:.16px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{height:48px;flex:none;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 16px;gap:16px}
+header b{font-weight:600;font-size:18px;padding-right:16px;border-right:1px solid var(--line)}
+header .sp{flex:1}
+header a,header button{display:flex;align-items:center;font:inherit;font-size:14px;color:var(--primary);text-decoration:none;background:none;border:0;cursor:pointer;padding:0 8px;height:48px}
+header .go{background:var(--primary);color:#fff;padding:0 16px}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px;min-height:0}
+.stage{width:1280px;height:720px;background:#fff;position:relative;transform-origin:center center;flex:none}
+.slide{position:absolute;inset:0;padding:40px 48px;display:none;flex-direction:column;gap:20px}
+.slide.on{display:flex}
+.top{display:flex;align-items:flex-end;gap:16px;border-bottom:1px solid var(--line);padding-bottom:14px}
+.top h2{font-weight:300;font-size:36px;line-height:1.1;margin:0}
+.top .id{font-size:14px;color:var(--muted)}
+.top .sp{flex:1}
+.top a{font-size:14px;color:var(--primary);text-decoration:none;border:1px solid var(--primary);padding:10px 14px}
+.desc{font-size:16px;color:var(--muted);margin:0}
+.shots{flex:1;display:flex;gap:16px;align-items:flex-end;min-height:0}
+.shot{display:flex;flex-direction:column;gap:6px;height:100%}
+.shot img{height:calc(100% - 26px);width:auto;border:1px solid var(--s2);display:block}
+.shot span{font-size:12px;color:var(--muted);letter-spacing:.32px}
+.cover{justify-content:center;background:var(--s1)}
+.sec{justify-content:center;background:var(--primary);color:#fff}
+.sec h1{font-weight:300;font-size:56px;margin:0}.sec p{font-size:20px;margin:0;opacity:.85}
+.one{flex:1;display:flex;gap:32px;min-height:0;align-items:stretch}
+.one .img{flex:none;height:100%;display:flex;align-items:flex-start}
+.one .img img{height:100%;width:auto;border:1px solid var(--s2);display:block}
+.one.wide .img{flex:1;justify-content:center}.one.wide .img img{max-width:100%;height:auto;max-height:100%}
+.one .txt{display:flex;flex-direction:column;gap:12px;font-size:16px;color:var(--muted)}
+.dev{font-size:14px;color:var(--primary)}
+.spec{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;color:var(--ink,#161616);font-size:15px}
+.spec li{display:flex;gap:8px}.spec b{flex:none;width:22px;height:22px;border-radius:50%;background:#0f62fe;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.ext{margin:0;padding:12px;background:var(--s1);font-size:13px;line-height:1.5}.ext p{margin:0}
+.one.wide .txt{flex:none;width:340px;overflow:auto}
+@media(max-width:900px){.one{flex-direction:column}.one .img{height:auto;max-height:55%}.one.wide .txt,.one .txt{width:auto}}
+.cover h1{font-weight:300;font-size:60px;line-height:1.1;margin:0}
+.cover p{font-size:20px;color:var(--muted);margin:0}
+.list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid var(--line)}
+.list button{all:unset;cursor:pointer;display:flex;gap:16px;padding:16px;border-bottom:1px solid var(--line);font-size:18px}
+.list button:hover{background:var(--s1)}
+.list i{font-style:normal;color:var(--muted);font-size:14px;width:130px;padding-top:3px}
+footer{height:56px;flex:none;background:#fff;display:flex;align-items:center;justify-content:center;gap:8px}
+footer button{font:inherit;min-width:48px;height:40px;border:1px solid var(--primary);background:#fff;color:var(--primary);cursor:pointer;padding:0 16px}
+footer button:disabled{border-color:#c6c6c6;color:#8d8d8d;cursor:default}
+footer .n{font-size:14px;color:var(--muted);width:72px;text-align:center}
+footer .dots{display:flex;gap:4px;margin:0 8px}
+footer .dots b{width:18px;height:4px;background:var(--s2);cursor:pointer}
+footer .dots b.on{background:var(--primary)}
+@media(max-width:700px){header b{display:none}footer .dots{display:none}}
+</style>
+</head>
+<body>
+<header><b>WI-Sync</b><span>화면 슬라이드</span><span class="sp"></span><a class="go" id="open" href="index.html">시제품에서 직접 눌러 보기</a></header>
+<main><div class="stage" id="stage"></div></main>
+<footer><button id="prev" aria-label="이전">&#8249; 이전</button><span class="dots" id="dots"></span><span class="n" id="n"></span><button id="next" aria-label="다음">다음 &#8250;</button></footer>
+<script src="screens-spec.js"></script>
+<script>
+{
+const S=(typeof SPEC!=='undefined'?SPEC:[]).map(o=>[o.key,o.id,o.name,o.route,o.ov]);
+const st=document.getElementById('stage');
+const SP={};(typeof SPEC!=='undefined'?SPEC:[]).forEach(o=>SP[o.key]=o);
+const info=s=>{const o=SP[s[0]];if(!o)return `<p class="desc">${s[4]}</p>`;return `<p class="desc">${o.ov}</p><ol class="spec">${o.desc.map(t=>{const m=t.match(/^(\d+)\s(.*)$/);return m?`<li><b>${m[1]}</b><span>${m[2]}</span></li>`:`<li><span>${t}</span></li>`}).join('')}</ol><div class="ext">${o.ext.map(t=>`<p>${t}</p>`).join('')}</div>`};
+const D=[['w','PC','웹 1280px'],['t','태블릿','태블릿 세로 768px'],['p','모바일','스마트폰 390px']];
+const shot=(s,d)=>`<section class="slide"><div class="top"><div><div class="id"><span class="dev">${d[1]}</span> · ${s[1]} · #${s[3]}</div><h2>${s[2]}</h2></div><span class="sp"></span><a href="index.html#${s[3]}">이 화면 직접 열기 &#8250;</a></div>${d[0]==='w'
+ ? `<div class="one wide"><div class="img"><img src="slides/${s[0]}-w.png" alt="${s[2]} ${d[1]}"></div><div class="txt">${info(s)}</div></div>`
+ : `<div class="one"><div class="img"><img src="slides/${s[0]}-${d[0]}.png" alt="${s[2]} ${d[1]}"></div><div class="txt"><span class="dev">${d[2]}</span>${info(s)}</div></div>`}</section>`;
+const slides=[
+ `<section class="slide cover"><h1>WI-Sync 웹 시제품</h1><p>B2B 매뉴얼 변환 서비스 · 화면 ${S.length}개 · PC → 태블릿 → 모바일 순서</p><p style="font-size:14px">데이터는 모두 가상값입니다.</p></section>`,
+ `<section class="slide"><div class="top"><h2>화면 목록</h2></div><div class="list">${S.map((s,i)=>`<button data-go="${i+3}"><i>${s[1]}</i>${s[2]}</button>`).join('')}</div><p class="desc" style="font-size:14px">누르면 PC 화면으로 갑니다. 태블릿은 ${S.length+4}쪽부터, 모바일은 ${2*S.length+5}쪽부터입니다.</p></section>`,
+ ...D.flatMap(d=>[`<section class="slide sec"><h1>${d[1]}</h1><p>${d[2]} · 화면 ${S.length}개</p></section>`,...S.map(s=>shot(s,d))])];
+st.innerHTML=slides.join('');
+const els=[...st.children],dots=document.getElementById('dots');
+dots.innerHTML=els.map((_,i)=>`<b data-i="${i}"></b>`).join('');
+let cur=0;try{cur=+sessionStorage.getItem('slide')||0}catch(e){}const hm=location.hash.match(/^#(\d+)$/);if(hm)cur=+hm[1]-1;
+function show(i){cur=Math.max(0,Math.min(els.length-1,i));els.forEach((e,k)=>e.classList.toggle('on',k===cur));[...dots.children].forEach((d,k)=>d.classList.toggle('on',k===cur));document.getElementById('n').textContent=`${cur+1} / ${els.length}`;document.getElementById('prev').disabled=cur===0;document.getElementById('next').disabled=cur===els.length-1;const k=cur-2,g=Math.floor(k/(S.length+1)),j=k%(S.length+1)-1,s=k>=0&&j>=0?S[j]:null;document.getElementById('open').href=s?'index.html#'+s[3]:'index.html';try{sessionStorage.setItem('slide',cur)}catch(e){}}
+function fit(){const m=document.querySelector('main'),k=Math.min((m.clientWidth-32)/1280,(m.clientHeight-32)/720);st.style.transform=`scale(${k})`}
+document.getElementById('prev').onclick=()=>show(cur-1);
+document.getElementById('next').onclick=()=>show(cur+1);
+dots.onclick=e=>{if(e.target.dataset.i)show(+e.target.dataset.i)};
+st.onclick=e=>{const b=e.target.closest('[data-go]');if(b)show(+b.dataset.go)};
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown')show(cur+1);if(e.key==='ArrowLeft'||e.key==='PageUp')show(cur-1)});
+new ResizeObserver(fit).observe(document.querySelector('main'));
+show(cur);
+}
+</script>
+</body>
+</html>

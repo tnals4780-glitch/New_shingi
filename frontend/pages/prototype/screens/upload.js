@@ -12,7 +12,7 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · 16MB 이하 · 처리 후 삭제</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB 이하 · 다운로드 7일 뒤 삭제</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
@@ -21,7 +21,7 @@ Pages['/upload'] = {
             <div class="error" id="error"></div>
             <button class="btn primary big" id="submit" disabled>업로드하고 정리 시작</button>
             <div id="progress" hidden>
-              <div class="bar"><div id="bar"></div></div>
+              <div class="bar"><div id="bar" style="width:0%"></div></div>
               <p class="muted small" id="progressText"></p>
             </div>
           </div>
