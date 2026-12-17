@@ -78,7 +78,7 @@ def create_app():
             except ValueError:
                 length = 0
             if not 0 < length <= MAX_FILE + 65536:
-                return JSONResponse({'detail': '요청은 16 MB 이하의 파일을 포함해야 합니다.'}, status_code=413)
+                return JSONResponse({'detail': '요청은 50 MB 이하의 파일을 포함해야 합니다.'}, status_code=413)
         response = await call_next(request)
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
