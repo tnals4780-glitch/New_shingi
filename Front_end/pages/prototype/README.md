@@ -14,7 +14,7 @@ WI-Sync 웹 화면입니다. 서버 주소로 열면 백엔드 API에 연결되�
 | --- | --- | --- |
 | 로그인 | 연결 | `POST /api/login` (지금은 아이디로 로그인, 이메일 로그인은 백엔드 변경 후) |
 | 변환 작업 홈 | 연결 | `GET /api/manuals` |
-| 매뉴얼 업로드 | 연결 | `POST /api/manuals` (이름→process, 판→version, 16MB 이하. 개정일은 API에 칸이 없어 보내지 않음) |
+| 매뉴얼 업로드 | 연결 | `POST /api/manuals` (이름→process, 판→version, 50MB 이하. 개정일은 API에 칸이 없어 보내지 않음) |
 | 내용 확인 | 연결 | `GET /api/manuals/{id}`, `PUT /api/manuals/{id}/review`, `POST /api/manuals/{id}/generate`, 원문 PDF 쪽 그림 `GET /api/manuals/{id}/pages/{쪽}` |
 | 미리보기 | 연결 | `GET /api/courses`, `GET /api/courses/{id}`, `GET /api/courses/{id}/video` (자막 고치기는 화면에서만 바뀜) |
 | 회원가입 | 안내만 | 회원가입 API 없음 |
