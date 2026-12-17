@@ -69,10 +69,14 @@ Pages['/review'] = {
         </div>
         <div class="review">
           <ul class="groups">${REVIEW_GROUPS.map(group).join('')}</ul>
-          <section class="card">
-            <strong class="small">${LIVE ? `원문 ${esc(item.locator)}` : `원문 ${item.page}쪽`}</strong>
+          <section class="card source">
+            <div class="source-head">
+              <strong class="small">${LIVE ? `원문 ${esc(item.locator)}` : `원문 ${item.page}쪽`}</strong>
+              ${LIVE && item.page && /\.pdf$/i.test(s.doc.filename)
+                ? `<a class="link small" href="${Api.pageImage(s.doc.id, item.page)}" target="_blank" rel="noopener">원문 크게 보기 ↗</a>` : ''}
+            </div>
             ${LIVE && item.page && /\.pdf$/i.test(s.doc.filename)
-              ? `<img class="page-image" src="${Api.pageImage(s.doc.id, item.page)}" alt="원문 ${item.page}쪽" />
+              ? `<div class="source-view"><img class="page-image" src="${Api.pageImage(s.doc.id, item.page)}" alt="원문 ${item.page}쪽" /></div>
                  <div class="highlight">${esc(item.source)}</div>`
               : `<div class="paper">
               <div class="line w60"></div><div class="line"></div><div class="line w80"></div>

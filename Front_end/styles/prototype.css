@@ -103,7 +103,8 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 .form { display: flex; flex-direction: column; gap: 14px; }
 
 /* 내용 확인 3단 배치 */
-.review { display: grid; grid-template-columns: 280px 1fr 1fr; gap: 16px; align-items: stretch; }
+/* 원문(가운데)을 오른쪽 입력 칸보다 넓게. minmax(0, …)라 원문 그림이 칸 밖으로 밀고 나가지 않는다 */
+.review { display: grid; grid-template-columns: 260px minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; align-items: start; }
 .review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .item { width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .item.sel { border: 2px solid var(--dark); }
@@ -234,4 +235,12 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 label select { padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 400; background: #fff; }
 
 /* 서버 연결: 원문 PDF 쪽 그림 (내용 확인 화면 가운데) */
-.page-image { display: block; width: 100%; height: auto; border: 1px solid #e0e0e0; margin: 8px 0; }
+.page-image { display: block; width: 100%; max-width: 100%; height: auto; border: 1px solid #e0e0e0; margin: 0; }
+/* 내용 확인: 원문 칸. 그림이 아무리 커도 이 칸 안에서만 보이고, 입력 칸(오른쪽)을 덮지 않는다 */
+.review .source { overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.source-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.source-view { max-height: 70vh; overflow: auto; border: 1px solid #e0e0e0; background: #fff; }
+.source-view .page-image { border: 0; }
+/* 오른쪽 입력 칸은 원문을 내려 봐도 화면에 붙어 있게 */
+.review .side { position: sticky; top: 16px; }
+@media (max-width: 1199px) { .review .side { position: static; } }
