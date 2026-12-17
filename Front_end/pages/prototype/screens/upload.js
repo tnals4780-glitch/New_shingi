@@ -12,7 +12,7 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · ${LIVE ? '16MB' : '50MB'} 이하 · 다운로드 7일 뒤 삭제</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB 이하 · 다운로드 7일 뒤 삭제</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
@@ -44,8 +44,8 @@ Pages['/upload'] = {
         $('error').textContent = '지원하지 않는 파일이에요. PDF만 올릴 수 있어요.'
         return
       }
-      if (LIVE && f.size > 16 * 1024 * 1024) {
-        $('error').textContent = '16MB 이하 파일만 올릴 수 있어요.'
+      if (LIVE && f.size > 50 * 1024 * 1024) {
+        $('error').textContent = '50MB 이하 파일만 올릴 수 있어요.'
         return
       }
       $('error').textContent = ''
