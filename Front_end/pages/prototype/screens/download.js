@@ -20,7 +20,7 @@ function sampleDownload() {
 
 // 남은 시간 표시 (화면을 떠나면 멈춘다)
 function startCountdown() {
-  let left = 7 * 24 * 3600 - 1
+  let left = (downloadState.step === 'done' ? 7 : 2) * 24 * 3600 - 1
   const el = document.getElementById('countdown')
   if (!el) return
   const timer = setInterval(() => {
@@ -37,8 +37,8 @@ function startCountdown() {
 Pages['/download'] = {
   title: '다운로드',
   render() {
-    const job = Store.job || { name: '판넬 조립 작업지침서', rev: 'Rev.3' }
-    const fileName = `${job.name}_${job.rev}_교육콘텐츠.zip`
+    const job = Store.job || { name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026-11-20' }
+    const fileName = `${job.name}_${job.rev}_${(job.date || '2026-11-20').replace(/-/g, '')}개정_교육콘텐츠.zip`
     const st = downloadState.step
     if (st === 'deleted') {
       return `
@@ -77,7 +77,7 @@ Pages['/download'] = {
                 <button class="btn big" id="again">다시 받기</button>
                 <a href="#/home" class="btn primary big" id="home">변환 작업으로</a>
               </div>
-              <button class="link" id="delNow">지금 바로 삭제하기</button>
+              <button class="link" id="delNow">지금 바로 삭제하기 (홈의 "삭제"와 같아요)</button>
             </div>
           </div>
         </main>`
@@ -88,23 +88,23 @@ Pages['/download'] = {
         ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
         ${steps(3)}
         <h1>다운로드</h1>
-        <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 받은 뒤 7일 동안 다시 받을 수 있고, 그다음 서버에서 자동으로 지워져요.</p>
+        <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 처음 받은 날부터 7일 동안 다시 받을 수 있고(다시 받아도 기간은 늘지 않아요), 그다음 서버에서 자동으로 지워져요.</p>
         <div class="card file-card">
           <span class="doc-icon">🗂️</span>
           <div class="grow">
             <strong>${fileName}</strong>
-            <div class="muted small">오프라인 HTML 묶음 · 교육 영상 5장면 · 미니게임 · 퀴즈 ${QUIZ.length}문제 · 약 18MB</div>
+            <div class="muted small">판 ${job.rev} · 개정일 ${job.date || '2026-11-20'} · 오프라인 HTML 묶음 · 교육 영상 5장면 · 미니게임 · 퀴즈 ${QUIZ.length}문제 · 약 18MB</div>
           </div>
         </div>
         <div class="card">
           <strong>받은 다음에는</strong>
           <ol class="small">
-            <li>압축을 풀고 <b>index.html</b>을 열면 바로 교육을 시작할 수 있어요.</li>
-            <li>사내 PC·태블릿 어디서나 인터넷 없이 열려요.</li>
-            <li>작업자 학습 결과는 우리에게 오지 않아요. 필요하면 회사 시스템에 연결해 주세요.</li>
+            <li>사내 공유 폴더나 USB로 현장 PC·태블릿에 복사하고, 압축을 풀어 <b>index.html</b>을 열어요. 인터넷이 없어도 돼요.</li>
+            <li>같은 매뉴얼의 <b>구판 묶음은 지워</b> 주세요. 작업자 화면 첫머리에 판·개정일이 보여요.</li>
+            <li>작업자 학습 결과는 우리에게 오지 않아요. 작업자가 <b>"학습 결과 내보내기"</b>로 저장한 파일(CSV)을 모아 주세요.</li>
           </ol>
         </div>
-        <div class="notice orange small">⏱ 다운로드하지 않으면 <b id="countdown">6일 23:59:59</b> 뒤 자동으로 삭제돼요.</div>
+        <div class="notice orange small">⏱ 다운로드하지 않으면 올린 날부터 7일, <b id="countdown">1일 23:59:59</b> 뒤 자동으로 삭제돼요.</div>
         <div class="bottom-btns">
           <a href="#/preview" class="btn big" id="back">‹ 뒤로 가기</a>
           <button class="btn big" id="later">나중에 받기</button>
