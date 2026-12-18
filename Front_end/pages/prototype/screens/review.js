@@ -4,7 +4,7 @@
 //   확인 = 고른 값을 그 단계에 넣고 해당 문구를 지운 뒤 PUT /api/manuals/{id}/review 로 저장.
 //   남은 항목이 없으면 승인(approve)하고 POST /api/manuals/{id}/generate 로 콘텐츠를 만든다.
 function freshReview() {
-  return { index: 0, done: [], hold: [], choice: null, open: [], doc: null, error: '', busy: false }
+  return { index: 0, done: [], hold: [], choice: null, open: [], doc: null, error: '', busy: false, holding: false }
 }
 let reviewState = freshReview()
 
@@ -104,7 +104,10 @@ Pages['/review'] = {
                 <span class="choice-value">${esc(v) || '(비어 있음)'}</span><span class="muted small">${from}</span>
               </button>`).join('')}
             <input class="choice-input" id="typed" placeholder="직접 입력" />
-            <button class="link" id="hold">정할 수 없어요 · 보류(사유 남기기)</button>
+            <button class="link" id="hold">정할 수 없어요 · 보류(사유 적기)</button>
+            ${s.holding ? `<div class="hold-box"><input class="choice-input" id="holdWhy" placeholder="보류 사유 (필수) 예: 현장 담당자 확인 필요" />
+              ${LIVE ? '<div class="muted small">보류는 아직 서버에 저장되지 않아 이 화면에서만 표시돼요.</div>' : /토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
+              <button class="btn" id="holdOk" disabled>보류하기</button></div>` : ''}
             <div class="grow"></div>
             <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
           </section>
@@ -141,7 +144,7 @@ Pages['/review'] = {
     }
     const ITEMS = reviewItems()
     const nextItem = () => {
-      s.choice = null
+      s.choice = null; s.holding = false
       const remain = ITEMS.findIndex((_, i) => !s.done.includes(i) && !s.hold.includes(i))
       if (remain === -1 && LIVE) {
         s.index = 0
@@ -150,7 +153,7 @@ Pages['/review'] = {
         rerender()
       } else if (remain === -1) {
         // 다 확인하면 처음 상태로 되돌려 두고 미리보기로 (영상·게임·퀴즈 자동 생성)
-        reviewState = { index: 0, done: [], hold: [], choice: null, open: [] }
+        reviewState = { index: 0, done: [], hold: [], choice: null, open: [], holding: false }
         go('/preview')
       } else {
         s.index = remain
@@ -168,7 +171,7 @@ Pages['/review'] = {
     document.querySelectorAll('.item').forEach((el) => {
       el.onclick = () => {
         const i = Number(el.dataset.i)
-        if (!s.done.includes(i)) { s.index = i; s.choice = null; rerender() }
+        if (!s.done.includes(i)) { s.index = i; s.choice = null; s.holding = false; rerender() }
       }
     })
     document.querySelectorAll('.choice').forEach((el) => {
@@ -180,8 +183,12 @@ Pages['/review'] = {
       document.querySelectorAll('.choice').forEach((c) => c.classList.remove('sel'))
     }
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
-    // 보류: 시제품에서는 사유 입력 없이 보류로 표시만 한다 (보류 항목은 강좌 생성에 쓰지 않음)
-    document.getElementById('hold').onclick = () => { s.hold.push(s.index); nextItem() }
+    // 보류: 사유를 적어야 보류할 수 있다. 수치 항목은 보류하면 다운로드가 막힌다고 함께 알린다 (서버 연결 시엔 화면에서만 보류)
+    document.getElementById('hold').onclick = () => { s.holding = !s.holding; rerender() }
+    const why = document.getElementById('holdWhy')
+    if (why) why.oninput = () => { document.getElementById('holdOk').disabled = !why.value.trim() }
+    const hok = document.getElementById('holdOk')
+    if (hok) hok.onclick = () => { s.hold.push(s.index); nextItem() }
     document.getElementById('next').onclick = async () => {
       if (!LIVE) { s.done.push(s.index); nextItem(); return }
       // 고른 값을 단계에 넣고, 이 확인 문구를 지운 뒤 저장
