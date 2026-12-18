@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import fitz
+import pymupdf as fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -33,6 +33,20 @@ class TrainingFlow(unittest.TestCase):
         self.client = self.enterContext(TestClient(create_app()))
         self.assertEqual(self.client.post('/api/login', json={
             'username':'admin', 'password':self.admin_password}).status_code, 200)
+
+    def test_health_needs_no_login_and_errors_use_korean_detail(self):
+        anonymous = TestClient(self.client.app)
+        health = anonymous.get('/api/health')
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json(), {'status': 'ok', 'mode': 'demo'})
+        missing = anonymous.get('/api/없는-주소')
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json(), {'detail': '요청한 자료를 찾을 수 없습니다.'})
+        self.assertEqual(anonymous.delete('/api/session').json(), {'detail': '지원하지 않는 요청 방식입니다.'})
+        self.assertEqual(anonymous.get('/api/session').json(), {'detail': '로그인해 주세요.'})
+        doc = self.fixture()
+        photo = self.client.get(f'/api/manuals/{doc["id"]}/photos/none.png')
+        self.assertEqual(photo.json(), {'detail': '사진을 찾을 수 없습니다.'})
 
     def fixture(self):
         response = self.client.post('/api/manuals/sample')

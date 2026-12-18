@@ -47,8 +47,8 @@ DB를 처음 만들 때 설정되며 이미 생성된 계정의 암호는 위 �
 | 문서 정규화 | `Back_end/app/documents/extract.py`, `ai/prompts/normalize.md` |
 | 영상·퀴즈·게임 생성기 | `Back_end/app/agents/`에 구현 추가 후 `Back_end/app/agents/registry.py`의 해당 유형에 이름 등록 |
 | 콘텐츠 프롬프트 | `ai/prompts/video.md`, `quiz.md`, `game.md` |
-| 웹 테마 | `Front_end/styles/themes.css`의 CSS 변수와 `Front_end/components/view-settings.js`의 선택 처리 |
-| 페이지 배치 | `Front_end/pages/dashboard/`의 마크업과 `Front_end/styles/training.css`의 배치 규칙 |
+| 웹 테마 | `Front_end/styles/prototype-theme-ibm.css`·`prototype-theme-ibm-dark.css`의 CSS 변수와 `Front_end/pages/prototype/theme-init.js`·`Front_end/components/prototype-ui.js`의 선택 처리 |
+| 페이지 배치 | `Front_end/pages/prototype/screens/`의 화면별 마크업과 `Front_end/styles/prototype.css`의 배치 규칙 (예전 `pages/dashboard/`는 지웠습니다) |
 | 영상 카드 테마 | `Back_end/app/agents/video/theme.py`에 팔레트 등록 후 `WISYNC_VIDEO_THEME=blueprint` 등으로 선택 |
 
 생성기는 `generate(steps, model, requested=None)`을 구현해 출력 데이터, 참조 단계 번호,
@@ -87,7 +87,7 @@ SQLite 파일과 영상 디렉터리는 같은 시점의 백업을 사용합니�
 
 ```bash
 python -m unittest discover -s tests/integration -p 'test_*.py'
-node --input-type=module --check < Front_end/pages/dashboard/training.js
+for f in Front_end/pages/prototype/*.js Front_end/pages/prototype/screens/*.js; do node --check "$f"; done
 ```
 
 브라우저 테스트는 Playwright, 동작하는 Chromium 실행 파일, 별도의 빈 시연 DB와
