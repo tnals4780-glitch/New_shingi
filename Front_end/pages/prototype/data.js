@@ -14,10 +14,12 @@ const Store = {
 
 // 변환 작업 목록 (우리 서버에는 처리하는 동안만 남는다)
 const SAMPLE_JOBS = [
-  { name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026.11.20', status: 'review', label: '확인할 항목 5개' },
-  { name: '차단기 교체 작업지침서', rev: 'Rev.1', date: '2026.10.02', status: 'preview', label: '미리보기 중' },
-  { name: '케이블 결선 작업지침서', rev: 'Rev.2', date: '2026.09.15', status: 'ready', label: '다운로드 대기 · 23시간 뒤 자동 삭제' },
-  { name: '접지선 연결 작업지침서', rev: 'Rev.1', date: '2026.08.30', status: 'downloaded', label: '다운로드함 · 6일 뒤 자동 삭제' },
+  { id: 'j1', name: '배전반 결선 작업지침서', rev: 'Rev.4', date: '2026.12.01', status: 'converting', label: '변환 중 · 45%', note: '작업 단계별로 나누는 중 · 창을 닫아도 계속돼요' },
+  { id: 'j2', name: '모터 정렬 작업지침서', rev: 'Rev.2', date: '2026.11.28', status: 'failed', label: '변환 실패', note: '글자를 읽을 수 없는 스캔본이에요. 텍스트형 PDF로 다시 올려 주세요.' },
+  { id: 'j3', name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026.11.20', status: 'review', label: '확인할 항목 5개' },
+  { id: 'j4', name: '차단기 교체 작업지침서', rev: 'Rev.1', date: '2026.10.02', status: 'preview', label: '미리보기 중' },
+  { id: 'j5', name: '케이블 결선 작업지침서', rev: 'Rev.2', date: '2026.09.15', status: 'ready', label: '다운로드 대기 · 6일 뒤 자동 삭제' },
+  { id: 'j6', name: '접지선 연결 작업지침서', rev: 'Rev.1', date: '2026.08.30', status: 'downloaded', label: '다운로드함 · 3일 뒤 자동 삭제' },
 ]
 
 // 내용 확인(검수) 분류 4가지

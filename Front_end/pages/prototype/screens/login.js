@@ -4,6 +4,7 @@ Pages['/login'] = {
   render() {
     return `
       <main class="login">
+        ${themeToggle('float')}
         <form class="login-box" id="form">
           <div class="login-title">WI-Sync</div>
           <div class="sub center">매뉴얼을 교육 콘텐츠로 바꿔 드려요</div>

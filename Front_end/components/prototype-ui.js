@@ -1,5 +1,37 @@
 // 여러 화면에서 같이 쓰는 부품 (머리글, 단계 표시, 회색 자리표시)
 
+// ── 다크 모드 (화면 테마 전환) ──────────────────────────────
+// 처음에는 기기 설정(밝게/어둡게)을 따르고, 사용자가 버튼을 누르면 그 선택을 이 브라우저에 기억한다.
+const THEME_KEY = 'wisync-theme'
+let chosenTheme = null // 저장소를 못 쓰는 환경에서도 이번 화면에서는 고른 값이 유지되게
+function currentTheme() {
+  if (chosenTheme) return chosenTheme
+  let saved = null; try { saved = localStorage.getItem(THEME_KEY) } catch (e) {}
+  if (saved === 'light' || saved === 'dark') return saved
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+function applyTheme(t) { document.documentElement.dataset.theme = t }
+applyTheme(currentTheme()) // 화면을 그리기 전에 먼저 적용해 깜빡임을 막는다
+
+// 머리글 오른쪽 끝의 해·달 버튼. 지금이 밝은 화면이면 달(어둡게), 어두운 화면이면 해(밝게)를 보여 준다.
+function themeToggle(extra = '') {
+  const dark = currentTheme() === 'dark'
+  const label = dark ? '라이트 모드로 바꾸기' : '다크 모드로 바꾸기'
+  const icon = dark
+    ? '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>'
+    : '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor"/></svg>'
+  return `<button type="button" class="theme-toggle ${extra}" data-theme-toggle aria-label="${label}" title="${label}">${icon}</button>`
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-theme-toggle]')
+  if (!b) return
+  const next = currentTheme() === 'dark' ? 'light' : 'dark'
+  chosenTheme = next
+  try { localStorage.setItem(THEME_KEY, next) } catch (e) {}
+  applyTheme(next)
+  document.querySelectorAll('[data-theme-toggle]').forEach((x) => { x.outerHTML = themeToggle(x.classList.contains('float') ? 'float' : '') })
+})
+
 // 로그인 후 머리글
 function header() {
   const c = Store.company || { name: '' }
@@ -12,6 +44,7 @@ function header() {
       <div class="spacer"></div>
       <span class="me">${c.manager || ''} 님</span>
       <a href="#/login" class="logout" id="logout">로그아웃</a>
+      ${themeToggle()}
     </header>`
 }
 
