@@ -5,6 +5,7 @@ Pages['/signup'] = {
   render() {
     return `
       <main class="login">
+        ${themeToggle('float')}
         <form class="login-box wide" id="form" novalidate>
           <div class="login-title">회원가입</div>
           ${LIVE ? '<div class="notice orange small">회원가입 API가 아직 없어 가입할 수 없어요. 관리자가 만든 계정으로 로그인해 주세요.</div>' : ''}
