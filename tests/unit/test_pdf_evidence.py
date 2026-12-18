@@ -52,6 +52,31 @@ class PdfEvidenceTests(unittest.TestCase):
         self.assertIsNone(values["spec"])
         self.assertTrue(issues)
 
+    def test_material_count_is_not_a_condition_or_specification(self):
+        issues = []
+        values = verified_fields("볼트 4EA 너트 4EA", SimpleNamespace(spec="4EA", condition="4EA"), issues)
+        self.assertIsNone(values["spec"])
+        self.assertIsNone(values["condition"])
+        self.assertEqual(len([issue for issue in issues if "자재 수량" in issue]), 2)
+
+    def test_count_with_a_real_condition_and_dimension_are_kept(self):
+        issues = []
+        values = verified_fields("품목 확인; 규격: M8 × 20 mm; 조건: 4개 미만일 때 보충",
+                                 SimpleNamespace(), issues)
+        self.assertEqual(values["spec"], "M8 × 20 mm")
+        self.assertEqual(values["condition"], "4개 미만일 때 보충")
+        self.assertFalse(issues)
+
+    def test_work_sentence_is_not_a_direction_but_direction_label_is_kept(self):
+        operation = "1  심볼 라벨을 지정 위치에 부착한다."
+        issues = []
+        values = verified_fields(operation, SimpleNamespace(direction=operation, spec=operation), issues)
+        self.assertIsNone(values["direction"])
+        self.assertIsNone(values["spec"])
+        self.assertEqual(len(issues), 2)
+        values = verified_fields(operation + "\n방향: 위쪽", SimpleNamespace(), [])
+        self.assertEqual(values["direction"], "위쪽")
+
     def test_missing_or_unrecognized_unit_is_not_inferred(self):
         for source in ("토크 8", "토크 8 Nmm", "토크 8\nNm", "torque 8 kgf·mm"):
             with self.subTest(source=source):

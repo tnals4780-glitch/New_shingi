@@ -21,7 +21,7 @@ class Step(Model):
     locator: str = Field(min_length=1, max_length=80)
     quote: str = Field(min_length=1, max_length=16000)
     ordered: bool = False
-    issues: list[str] = Field(default_factory=list, max_length=10)
+    issues: list[str] = Field(default_factory=list, max_length=16)
     image: str = Field(default='', max_length=60)
     roi: tuple[float, float, float, float] | None = None
 

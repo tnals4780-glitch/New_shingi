@@ -3,14 +3,19 @@
 // 로그인 후 머리글
 function header() {
   const c = Store.company || { name: '' }
+  const manager = !LIVE || c.role === 'admin'
   const on = (p) => (location.hash.startsWith('#' + p) ? 'active' : '')
   return `
     <header class="topbar">
-      <a href="#/home" class="logo">WI-Sync</a>
+      <a href="${manager ? '#/home' : '/training'}" class="logo">WI-Sync</a>
       ${c.name ? `<span class="role">${c.name}</span>` : ''}
-      <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a></nav>
+      <nav class="menu">${manager ? `<a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a>` : ''}
+        ${LIVE ? `<a href="/training">교육 강좌</a>
+          <a href="#/results" class="${on('/results')}">학습 기록</a>
+          ${manager ? `<a href="#/accounts" class="${on('/accounts')}">계정 관리</a>` : ''}
+          ${c.role !== 'learner' ? `<a href="#/requests" class="${on('/requests')}">게시 요청</a>` : ''}` : ''}</nav>
       <div class="spacer"></div>
-      <span class="me">${c.manager || ''} 님</span>
+      <span class="me">${esc(c.manager)} 님</span>
       <a href="#/login" class="logout" id="logout">로그아웃</a>
     </header>`
 }
@@ -35,5 +40,11 @@ function ph(label, cls = '') {
 // 로그아웃 버튼 연결 (로그인 후 화면마다 호출)
 function bindLogout() {
   const el = document.getElementById('logout')
-  if (el) el.onclick = () => { sessionStorage.clear() }
+  if (el) el.onclick = async (event) => {
+    event.preventDefault()
+    if (LIVE) await Api.logout()
+    Store.company = null
+    Store.job = null
+    go('/login')
+  }
 }

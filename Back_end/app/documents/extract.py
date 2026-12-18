@@ -5,7 +5,8 @@ from pathlib import Path
 MAX_PAGES = 300
 MAX_PDF_TEXT = MAX_PAGES * 4_000
 MAX_TEXT = 110_000
-MAX_ASSETS = 32
+MAX_ASSETS = MAX_PAGES
+MAX_ASSET_BYTES = 256 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 NUMBERED = re.compile(r'^\s*(\d{1,3})[.)]\s+(.+)$')
 STEP_HEADING = re.compile(r'^\s*(?:#{1,6}\s*)?(?:단계|step)\s*(\d{1,3})\s*[:.)-]?\s*(.+)$', re.I)
@@ -71,7 +72,7 @@ def read_pdf(data, *, include_images=True, warnings=None):
         raise InputError('PDF 추출에는 PyMuPDF가 필요합니다. 설치 스크립트를 확인하세요.') from exc
 
     sections, assets = [], []
-    seen_images = set()
+    asset_bytes = 0
     text_length = 0
     try:
         with fitz.open(stream=data, filetype='pdf') as pdf:
@@ -79,6 +80,10 @@ def read_pdf(data, *, include_images=True, warnings=None):
                 raise InputError('암호가 없는 PDF를 사용해 주세요.')
             if not 1 <= len(pdf) <= MAX_PAGES:
                 raise InputError(f'PDF는 1~{MAX_PAGES}쪽까지 분석할 수 있습니다. 현재 {len(pdf)}쪽입니다.')
+            repeated = Counter()
+            if include_images:
+                for page in pdf:
+                    repeated.update({image[0] for image in page.get_images()})
             for i, page in enumerate(pdf, 1):
                 page_start = len(sections)
                 value = page.get_text(sort=True).strip()
@@ -103,19 +108,32 @@ def read_pdf(data, *, include_images=True, warnings=None):
                     raise InputError(f'PDF 본문과 표가 {MAX_PDF_TEXT:,}자를 초과합니다. 공정별로 나누어 등록하세요.')
                 if not include_images:
                     continue
-                for ref, _, width, height, *_ in page.get_images():
-                    if ref in seen_images or len(assets) >= MAX_ASSETS or width * height > MAX_PIXELS:
+                # Render actual placements, including vector annotations and masks.
+                # Reused logo images in the header are not work photographs.
+                photos = []
+                for info in page.get_image_info(xrefs=True):
+                    rect = fitz.Rect(info['bbox']) & page.rect
+                    if rect.is_empty or rect.get_area() < page.rect.get_area() * .003:
                         continue
-                    seen_images.add(ref)
-                    pixels = fitz.Pixmap(pdf, ref)
-                    if pixels.colorspace is None:
+                    if (repeated[info['xref']] >= 3 and rect.y1 <= page.rect.height * .22
+                            and rect.get_area() < page.rect.get_area() * .06):
                         continue
-                    if pixels.colorspace.n > 3:
-                        pixels = fitz.Pixmap(fitz.csRGB, pixels)
-                    if pixels.width > 1600 or pixels.height > 1600:
-                        scale = min(1600 / pixels.width, 1600 / pixels.height)
-                        pixels = fitz.Pixmap(pixels, round(pixels.width * scale), round(pixels.height * scale), None)
-                    assets.append((f'p{i}-{ref}.png', locator, pixels.tobytes('png')))
+                    if (rect.get_area() < page.rect.get_area() * .01 and
+                            (rect.y1 <= page.rect.height * .22 or rect.y0 >= page.rect.height * .85)):
+                        continue
+                    photos.append(rect)
+                if photos:
+                    clip = photos[0]
+                    for rect in photos[1:]:
+                        clip |= rect
+                    scale = min(2.0, 1280 / max(clip.width, clip.height))
+                    pixels = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=clip, alpha=False)
+                    crop_data = pixels.tobytes('png')
+                    if len(assets) < MAX_ASSETS and asset_bytes + len(crop_data) <= MAX_ASSET_BYTES:
+                        assets.append((f'p{i}-work.png', locator, crop_data))
+                        asset_bytes += len(crop_data)
+                    elif warnings is not None:
+                        warnings.append(f'{locator}: 이미지 저장 한도를 초과했습니다. 원문 페이지에서 사진을 확인하세요.')
     except (RuntimeError, ValueError) as exc:
         if isinstance(exc, InputError):
             raise

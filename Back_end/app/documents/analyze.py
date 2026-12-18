@@ -1,4 +1,5 @@
 """Extract review-only, source-backed work steps from a PDF."""
+import re
 from itertools import groupby
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from Back_end.app.documents.evidence import extract_torque, form_torque, has_technical_data, is_field_line, verified_fields
 from Back_end.app.documents.extract import InputError, MAX_PAGES, NUMBERED, STEP_HEADING, read_pdf
-from Back_end.app.documents.forms import FormDetails, metadata_lines, parse_form
+from Back_end.app.documents.forms import FormDetails, identifier_only, non_work_lines, parse_form, work_table_rows
 
 PROMPT = Path(__file__).resolve().parents[3] / "ai/prompts/pdf_steps.md"
 # Document budgets are separate from the model's per-call context and output limits.
@@ -52,10 +53,16 @@ class ReviewStep(BaseModel):
     unit: str | None
     issues: list[str]
     form: FormDetails | None = None
+    columns_verified: bool = Field(default=False, exclude=True)
 
 
 def number(text):
     return NUMBERED.match(text) or STEP_HEADING.match(text)
+
+
+def identifier_line(text):
+    match = number(text)
+    return identifier_only(match.group(2) if match else re.sub(r"^\d{1,3}\s+", "", text))
 
 
 def form_steps(sections):
@@ -81,7 +88,7 @@ def form_steps(sections):
     return result
 
 
-def batches(sections, forms=()):
+def batches(sections, forms=(), table_rows=None):
     """An empty group reserves a verified form's position in the page sequence."""
     groups = []
     for _, sources in groupby(sections, key=lambda s: s["locator"].split(" ", 2)[:2]):
@@ -89,11 +96,21 @@ def batches(sections, forms=()):
         if source["locator"] in forms:
             groups.append((source["locator"], []))
             continue
-        excluded = metadata_lines(source["text"], tables)
+        direct, references = work_table_rows(source["text"], tables)
+        if table_rows is not None:
+            table_rows[source["locator"]] = direct
+        excluded = non_work_lines(source["text"], tables) | references
         lines, size = [], 0
         for index, raw in enumerate(source["text"].splitlines(), 1):
             text = raw.strip()
-            if not text or index in excluded:
+            if index in excluded or index in direct:
+                if lines:
+                    groups.append((source["locator"], lines))
+                    lines, size = [], 0
+                if index in direct:
+                    groups.append((source["locator"], [{"id": index, "text": text}]))
+                continue
+            if not text:
                 continue
             if len(text) > 1000:
                 raise InputError("한 줄이 너무 깁니다. 원문을 나누어 등록하세요.")
@@ -166,7 +183,8 @@ def analyze_sections(sections, client, warnings):
     expected = 1
     forms = form_steps(sections)
     remaining_steps = MAX_DOCUMENT_STEPS - len(forms)
-    groups = batches(sections, forms)
+    table_rows = {}
+    groups = batches(sections, forms, table_rows)
     if len(groups) > len({page for page, _ in groups}):
         warnings.append("긴 페이지를 분할했습니다. 묶음 경계에서 누락된 조건이나 주의사항을 확인하세요.")
     # Cache only inference in this request. Recheck evidence and order on every page.
@@ -175,17 +193,33 @@ def analyze_sections(sections, client, warnings):
         if page in forms:
             outline.append(forms[page])
             continue
+        if len(lines) == 1 and (action := table_rows[page].get(lines[0]["id"])):
+            line = lines[0]
+            if remaining_steps <= 0:
+                raise InputError(f"작업 단계가 {MAX_DOCUMENT_STEPS:,}개를 초과합니다. 공정별로 나누어 등록하세요.")
+            remaining_steps -= 1
+            outline.append(ReviewStep(
+                title=action.title, detail=action.title, locator=f"{page} {line['id']}행",
+                quote=line["text"], ordered=False, part=None, tool=action.tool or None,
+                spec=None, condition=None, caution=None, direction=None, torque=None, unit=None,
+                issues=["공정표의 작업·공구와 적용 조건을 원문에서 확인하세요."],
+                columns_verified=True,
+            ))
+            continue
         ids = [row["id"] for row in lines]
         key = tuple((row["id"], row["text"]) for row in lines)
         if key not in predictions:
             predictions[key] = client.run(PROMPT, {"lines": lines}, Candidates)
         parsed = predictions[key]
         covered = set()
+        identifiers = {row["id"] for row in lines if identifier_line(row["text"])}
         for item in group_attributes(parsed.steps, lines, warnings, page):
             if item.first not in ids or item.last not in ids or item.first > item.last:
                 warnings.append(f"{page}: 원문 행 번호가 유효하지 않은 후보를 제외했습니다.")
                 continue
             rows = [row for row in lines if item.first <= row["id"] <= item.last]
+            if all(row["id"] in identifiers for row in rows):
+                continue
             if any(row["id"] in covered for row in rows) or any(number(row["text"]) for row in rows[1:]):
                 warnings.append(f"{page} {item.first}행: 중복되거나 여러 단계가 합쳐진 후보를 제외했습니다.")
                 continue
@@ -203,6 +237,7 @@ def analyze_sections(sections, client, warnings):
                 raise InputError(f"작업 단계가 {MAX_DOCUMENT_STEPS:,}개를 초과합니다. 공정별로 PDF를 분리하세요.")
             outline.append(step)
             remaining_steps -= 1
+        covered.update(identifiers)
         for row in lines:
             if row["id"] not in covered and number(row["text"]):
                 warnings.append(f"{page} {row['id']}행: 번호가 있는 원문이 단계에서 누락됐습니다.")
@@ -213,7 +248,9 @@ def analyze_sections(sections, client, warnings):
     by_task = {}
     for step in outline:
         if step.torque and step.unit:
-            key = (step.title, step.part, step.condition, step.unit)
+            fasteners = (tuple(sorted({entry.name.casefold() for entry in step.form.fasteners}))
+                         if step.form else None)
+            key = (step.title, step.part, step.condition, step.unit, fasteners)
             by_task.setdefault(key, []).append(step)
     for group in by_task.values():
         if len({step.torque for step in group}) > 1:

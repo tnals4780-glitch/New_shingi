@@ -16,16 +16,16 @@ RTX 2070 8 GB에서 한국어 설명으로 SDXL Lightning PNG 한 장을 생성�
 
 ## LLM 작업 인수인계
 
-공통 클라이언트와 독립 FastAPI에서 게임·퀴즈·영상 초안 생성과 검수 보조를 실행할 수 있습니다. 12월 16일 추가한 [검수 에이전트](../../Back_end/app/agents/review.py)와 [프롬프트](../../ai/prompts/review.md)를 참고하세요. 아래 2절의 독립 API 실행 후 Swagger에서 `POST /api/llm/review`를 테스트하세요. SQL 연결은 필요 없습니다.
+공통 클라이언트와 독립 FastAPI에서 퀴즈·영상 초안 생성과 검수 보조를 실행할 수 있습니다. 12월 16일 추가한 [검수 에이전트](../../Back_end/app/agents/review.py)와 [프롬프트](../../ai/prompts/review.md)를 참고하세요. 아래 2절의 독립 API 실행 후 Swagger에서 `POST /api/llm/review`를 테스트하세요. SQL 연결은 필요 없습니다.
 
-1. 다음 작업은 게임 카드, 퀴즈 해설, 영상 대사의 원문 위치와 비교할 문장을 연결하는 것입니다. 정답 순서와 단계 번호는 기존 서버 검증을 유지합니다.
+1. 다음 작업은 퀴즈 해설, 영상 대사의 원문 위치와 비교할 문장을 연결하는 것입니다. 정답 순서와 단계 번호는 기존 서버 검증을 유지합니다.
 2. 대시보드에 담당자가 요청할 때 실행하는 검수 버튼과 원문·초안·검토 사유를 표시합니다. 자동 승인이나 게시로 연결하지 않습니다.
 3. 역할별 가상 평가 사례를 늘리고 누락·오탐과 응답 시간을 측정합니다. GPU 추론은 한 번에 한 요청으로 유지합니다.
 
 실제 Qwen3 4B로 [가상 사례](../../Searching/evaluations/README.md) 5건을 확인했습니다. 단위 테스트 26개와 LLM API·클라이언트 통합 테스트 11개가 통과했습니다. 전체 콘텐츠의 정확도는 미검증입니다.
 
 > **새 LLM 세션용 요청**
-> `AGENTS.md`와 `PM/docs/AI_HANDOFF.md`의 LLM 작업 인수인계를 읽고 게임·퀴즈·영상 초안 검수 연결부터 진행해 주세요. 기존 미커밋 작업은 보존하고 PDF 수정과 SQL 연동은 제외해 주세요.
+> `AGENTS.md`와 `PM/docs/AI_HANDOFF.md`의 LLM 작업 인수인계를 읽고 퀴즈·영상 초안 검수 연결부터 진행해 주세요. 기존 미커밋 작업은 보존하고 PDF 수정과 SQL 연동은 제외해 주세요.
 
 ## PDF 작업 인수인계 · 2026-12-15
 
@@ -94,7 +94,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboar
 | [forms.py](../../Back_end/app/documents/forms.py) | `parse_form`이 11행 공정표 구조와 페이지 본문 일치를 확인합니다. 문자별 개수 비교만으로는 글자 순서 오류를 잡을 수 없습니다. |
 | [analyze.py](../../Back_end/app/documents/analyze.py) | 정형표 직접 처리, 일반 본문 분할, 요청 내 중복 추론 제거, 원문 행 대조를 담당합니다. 대시보드 연동 변경에서는 `analyze_sections`를 공용으로 사용합니다. |
 | [evidence.py](../../Back_end/app/documents/evidence.py) · [프롬프트](../../ai/prompts/pdf_steps.md) | 기술 항목 근거, 토크 단위·범위 검증과 작업 후보 선택을 담당합니다. |
-| [API 라우터](../../Back_end/app/routers/llm.py) · [대시보드 업로드](../../Back_end/app/documents/manuals.py) · [검토 화면](../../Front_end/pages/dashboard/training.js) | 분석 응답과 대시보드 저장·표시가 달라지는 지점을 확인합니다. |
+| [API 라우터](../../Back_end/app/routers/llm.py) · [관리 화면 업로드](../../Back_end/app/documents/manuals.py) · [검토 화면](../../Front_end/pages/prototype/screens/review.js) | 분석 응답과 관리 화면의 저장·표시가 달라지는 지점을 확인합니다. |
 
 ## 4. 실제 문서 검증 기준
 

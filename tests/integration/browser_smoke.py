@@ -1,98 +1,110 @@
-"""Run the synthetic WI-Sync flow against an already running loopback service."""
+"""Run the team UI flow against a loopback server backed by a disposable DB."""
 import os
+import re
+import secrets
 from urllib.parse import urlparse
 
+import pymupdf
 from playwright.sync_api import expect, sync_playwright
 
-BASE = 'http://127.0.0.1:8765'
-sample_password = os.environ['WISYNC_ADMIN_PASSWORD']
-browser_path = os.getenv('WISYNC_CHROMIUM') or None
+port = int(os.getenv('WISYNC_BROWSER_TEST_PORT', '8765'))
+BASE = f'http://127.0.0.1:{port}'
+password = os.environ['WISYNC_ADMIN_PASSWORD']
+learner = 'smoke-' + secrets.token_hex(4)
+
+with pymupdf.open() as pdf:
+    page = pdf.new_page()
+    lines = ('색종이를 준비합니다.', '색깔별로 분류합니다.', '카드 수를 기록합니다.')
+    for index, line in enumerate(lines, 1):
+        page.insert_text((42, 45 + index * 25), f'{index}. {line}', fontname='korea')
+    raw = pdf.tobytes()
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=browser_path, args=['--no-sandbox'])
-    page = browser.new_page(viewport={'width': 1360, 'height': 900})
-    external = []
+    browser = playwright.chromium.launch(executable_path=os.getenv('WISYNC_CHROMIUM') or None)
+    page = browser.new_page(viewport={'width': 1140, 'height': 850})
     errors = []
+    external = []
 
-    def watch(request):
-        dst = urlparse(request.url)
-        if dst.scheme in {'http', 'https'} and dst.netloc != '127.0.0.1:8765':
-            external.append(request.url)
+    def route_request(route):
+        destination = urlparse(route.request.url)
+        if destination.netloc == f'127.0.0.1:{port}':
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
 
-    page.on('request', watch)
-    page.route('**/*', lambda route: route.continue_()
-               if urlparse(route.request.url).netloc == '127.0.0.1:8765' else route.abort())
-    page.on('pageerror', lambda exc: errors.append(str(exc)))
+    page.route('**/*', route_request)
+    page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(BASE)
-    page.locator('#login-form').get_by_label('아이디').fill('admin')
-    page.locator('#login-form').get_by_label('암호').fill(sample_password)
+    expect(page.locator('link[href="../../styles/prototype-theme-ibm.css"]')).to_have_count(1)
+    page.get_by_label('아이디').fill('admin')
+    page.get_by_label('비밀번호').fill(password)
+    page.get_by_role('button',name='로그인',exact=True).click()
+    page.get_by_role('link', name='계정 관리').click()
+    page.get_by_label('아이디').fill(learner)
+    page.get_by_label('임시 암호').fill(password)
+    page.get_by_role('button', name='계정 추가').click()
+    expect(page.get_by_role('status')).to_contain_text(learner)
+    page.get_by_role('link', name='변환 작업').click()
+    page.get_by_role('link',name='+ 새 매뉴얼 변환').click()
+    page.locator('#file').set_input_files(dict(name='demo.pdf',mimeType='application/pdf',buffer=raw))
+    page.get_by_label('판',exact=True).fill('A')
+    page.get_by_label('개정일').fill('2026-12-17')
+    page.get_by_role('button',name='업로드하고 정리 시작').click()
+    expect(page.get_by_role('heading',name='내용 확인')).to_be_visible()
+    page.get_by_role('link',name='전체 내용 보기·수정',exact=True).click()
+    page.get_by_label('작업 제목').fill('검수한 색종이 준비')
+    page.get_by_role('button',name='검토 저장').click()
+    expect(page.get_by_text('검토 내용을 저장했습니다.')).to_be_visible()
+    page.get_by_role('link',name='내용 확인으로 돌아가기').click()
+    with page.expect_response(lambda response:response.request.method=='PUT' and response.url.endswith('/review')) as review:
+        page.get_by_role('button',name='승인하고 콘텐츠 만들기').click()
+    assert review.value.ok, review.value.text()
+    approved=review.value.json()
+    assert approved['analysis_available']
+    approved_file=page.request.get(f"{BASE}/api/manuals/{approved['id']}/analysis.json").json()
+    assert approved_file['outline'][0]['title']=='검수한 색종이 준비'
+    expect(page.get_by_role('link',name='교육 영상 재생',exact=True)).to_be_visible(timeout=20000)
+    expect(page.get_by_role('link',name='미니게임 실행',exact=True)).to_be_visible()
+    expect(page.get_by_role('link',name='퀴즈 풀기',exact=True)).to_be_visible()
+    page.locator('#publish-check').check()
+    page.get_by_role('button',name='승인하고 게시',exact=True).click()
+    expect(page.get_by_text('게시됨',exact=True)).to_be_visible()
+    page.get_by_role('link',name='교육 영상 재생',exact=True).click()
+    page.locator('video').evaluate('(video)=>{video.muted=true;return video.play()}')
+    expect(page.locator('[data-video-time]')).to_have_text(re.compile(r'0:0[1-9] / '))
+    page.get_by_role('link', name='미니게임으로').click()
+    expect(page.locator('.game-card').first).to_be_visible()
+    page.get_by_role('link', name='퀴즈', exact=True).click()
+    expect(page.locator('[data-choice]').first).to_be_visible()
+    page.get_by_role('link', name='학습 기록').click()
+    expect(page.get_by_role('heading', name='학습 기록')).to_be_visible()
+    page.get_by_role('link', name='로그아웃').click()
+    page.get_by_label('아이디').fill(learner)
+    page.get_by_label('비밀번호').fill(password)
     page.get_by_role('button', name='로그인', exact=True).click()
-    page.get_by_role('button', name='블루 테마').click()
-    page.get_by_role('button', name='한 열 배치').click()
-    expect(page.locator('html')).to_have_attribute('data-theme', 'blueprint')
-    expect(page.locator('body')).to_have_class('layout-compact')
-    # 등록 자체는 성공해도 읽을 수 없는 지침서라면 화면에 추출 실패가 표시되어야 합니다.
-    upload = page.locator('#upload')
-    upload.get_by_label('공정 이름').fill('합성 파일 검증')
-    upload.get_by_label('개정 번호').fill('1')
-    upload.get_by_label('지침서 파일').set_input_files({
-        'name': 'invalid.pdf', 'mimeType': 'application/pdf', 'buffer': b'not a PDF',
-    })
-    upload.get_by_role('button', name='등록하고 정보 추출').click()
-    expect(page.locator('#notice')).to_have_attribute('data-error', 'true')
-    expect(page.locator('#notice')).not_to_contain_text('등록을 완료했습니다.')
-    page.get_by_role('button', name='새 합성 예제 불러오기').click()
-    page.get_by_role('button', name='원문 대조 완료 · 승인').click()
-    page.get_by_role('button', name='영상·퀴즈·게임 생성').click()
-    publish = page.get_by_role('button', name='승인하고 게시')
-    expect(publish).to_be_visible(timeout=40_000)
-    page.get_by_text('영상·퀴즈·게임을 원문과 대조했습니다.').check()
-    publish.click()
-    expect(page.get_by_text('게시됨', exact=True).first).to_be_visible()
-    page.get_by_role('button', name='계정 관리',exact=True).click()
-    expect(page.get_by_role('heading',name='교육 담당자·학습자 계정 추가')).to_be_visible()
-    page.locator('#account-form').get_by_label('아이디').fill('training-learner')
-    page.get_by_label('임시 암호').fill(sample_password)
-    page.get_by_role('button', name='계정 추가').click()
-    expect(page.get_by_role('status')).to_contain_text('만들었습니다')
-    page.locator('#account-form').get_by_label('아이디').fill('training-educator')
-    page.get_by_label('임시 암호').fill(sample_password)
-    page.get_by_label('역할').select_option('educator')
-    page.get_by_role('button', name='계정 추가').click()
-    expect(page.get_by_role('status')).to_contain_text('training-educator')
-    page.get_by_role('button', name='로그아웃').click()
-    page.locator('#login-form').get_by_label('아이디').fill('training-educator')
-    page.locator('#login-form').get_by_label('암호').fill(sample_password)
-    page.get_by_role('button', name='로그인',exact=True).click()
-    page.set_viewport_size({'width': 820, 'height': 1060})
-    page.get_by_label('공정명 또는 작업 항목').fill('포장 라벨')
-    page.get_by_role('button', name='검색', exact=True).click()
-    page.get_by_role('button', name='교육 실행').click()
-    expect(page.locator('video')).to_be_visible()
-    assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
-    page.get_by_role('button', name='로그아웃').click()
-    page.locator('#login-form').get_by_label('아이디').fill('training-learner')
-    page.locator('#login-form').get_by_label('암호').fill(sample_password)
-    page.get_by_role('button', name='로그인',exact=True).click()
-    page.get_by_role('button', name='학습하기').click()
-    page.locator('video').evaluate('(video) => { video.muted = true; return video.play(); }')
-    page.wait_for_function("() => document.querySelector('video').currentTime > 0.4")
-    page.locator('video').evaluate('(video) => video.pause()')
+    page.get_by_role('link', name='강좌 열기').first.click()
+    page.get_by_role('link', name='미니게임', exact=True).click()
+    expect(page.locator('.game-card').first).to_be_visible()
+    for card in page.locator('.game-card').all():
+        card.click()
     page.get_by_role('button', name='순서 확인').click()
-    expect(page.locator('#play-game [data-feedback] h3')).to_be_visible()
-    for row in page.locator('#play-quiz fieldset').all():
-        row.get_by_role('radio').first.check()
+    expect(page.get_by_role('heading', name='미니게임 점수', exact=False)).to_be_visible()
+    page.get_by_role('link', name='퀴즈', exact=True).click()
+    expect(page.locator('[data-choice]').first).to_be_visible()
+    while True:
+        page.locator('[data-choice]').first.click()
+        next_question = page.get_by_role('button', name='다음 문제')
+        if not next_question.count():
+            break
+        next_question.click()
     page.get_by_role('button', name='퀴즈 채점').click()
-    expect(page.locator('#play-quiz [data-feedback] h3')).to_be_visible()
-    page.locator('#play-quiz').get_by_role('link',name='작업 단계 2 복습').click()
-    expect(page.locator('#step-2')).to_be_visible()
-    page.get_by_role('button', name='내 학습 기록').click()
-    expect(page.get_by_role('heading',name='학습 기록')).to_be_visible()
-    assert page.locator('details.card').count() == 2
-    page.set_viewport_size({'width':390,'height':840})
+    expect(page.get_by_role('heading', name='퀴즈 점수', exact=False)).to_be_visible()
+    page.get_by_role('link', name='학습 기록').click()
+    expect(page.locator('#learning-results details')).to_have_count(2)
+    page.set_viewport_size({'width': 390, 'height': 840})
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     assert not external, external
     assert not errors, errors
-    print('PASS: real Chromium / video playback / game / quiz / account roles / results / mobile width')
-    print('External browser requests:', len(external))
+    print('PASS: team admin login / PDF upload / review edit / approved JSON / MP4 / quiz / publish')
     browser.close()

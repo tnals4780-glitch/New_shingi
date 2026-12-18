@@ -160,6 +160,16 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 .course { display: grid; grid-template-columns: 1fr 320px; gap: 20px; }
 .player { position: relative; height: 480px; background: #2b2e36; border-radius: 10px 10px 0 0; display: flex; align-items: center; justify-content: center; cursor: pointer; overflow: hidden; }
 .player .corner { position: absolute; left: 16px; top: 12px; color: #aaa; }
+.player.live-player { height: auto; aspect-ratio: 16 / 9; cursor: auto; }
+.live-player video { width: 100%; height: 100%; display: block; }
+.live-player + .progress progress { display: block; width: 100%; }
+#step-source { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
+.vision-image { position: relative; display: inline-block; width: 100%; }
+.vision-image .page-image { display: block; width: 100%; height: auto; }
+.vision-image svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.vision-image rect { fill: none; stroke: #ffd54f; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.vision-image rect.selected { stroke: #24a148; stroke-width: 5; }
+.vision-image text { fill: #111; stroke: #fff; stroke-width: 1; paint-order: stroke; font-size: 26px; font-weight: bold; }
 .player .play { width: 90px; height: 90px; border-radius: 50%; background: #e6e6e6; display: flex; align-items: center; justify-content: center; font-size: 30px; }
 .subtitle { position: absolute; bottom: 0; left: 0; right: 0; background: #0b0c0f; color: #fff; text-align: center; padding: 16px; font-size: 22px; }
 .progress { background: var(--dark); color: #ddd; padding: 14px 20px; border-radius: 0 0 10px 10px; }
