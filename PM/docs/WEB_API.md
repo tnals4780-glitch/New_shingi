@@ -1,5 +1,7 @@
 # 웹 API 정리
 
+> 2026-12-18 참고: 여기서 말하는 대시보드(`Front_end/pages/dashboard/`)는 지웠고, 같은 서버(8765)가 이제 웹 시제품(`Front_end/pages/prototype/`)을 제공합니다. API 경로는 그대로입니다. 실행은 [백엔드 README](../../Back_end/README.md)를 봅니다.
+
 프론트엔드 API 계약 v1.0입니다. 2026-12-15 기준 `feature/frontend`(a2de3e6)의 대시보드 호출과 `feature/backend`(cb98863)의 FastAPI 라우트를 대조했습니다. HTTP 메서드와 경로 템플릿 기준 23개 API가 일치합니다. 요청과 응답은 연동 브랜치의 소스와 대조했습니다. 실행 결과는 [연동 진행 상황](BACKEND_INTEGRATION_PROGRESS.md)에 기록합니다.
 
 ## 1. 전체 흐름
@@ -41,6 +43,7 @@
 
 | 메서드 | 주소 | 하는 일 | 권한 | 입력 | 성공 응답 |
 | --- | --- | --- | --- | --- | --- |
+| GET | `/api/health` | 서버 상태 확인(2026-12-18 추가, 화면은 쓰지 않음) | 누구나 | 없음 | 200: `status`(`ok`), `mode`(`local`·`demo`) |
 | POST | `/api/login` | 로그인 | 누구나 | JSON: `username`, `password` | 200: `username`, `role` 및 세션 쿠키 |
 | POST | `/api/logout` | 로그아웃 | 로그인 | 없음 | 200: `ok` 및 쿠키 삭제 |
 | GET | `/api/session` | 현재 로그인한 사람 | 로그인 | 없음 | 200: `username`, `role`, `mode` |
