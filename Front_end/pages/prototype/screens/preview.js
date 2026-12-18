@@ -1,22 +1,23 @@
-// CVT_PREVIEW_01 콘텐츠 미리보기: 자동으로 만든 영상·퀴즈를 보고 자막을 고친다
+// CVT_PREVIEW_01 콘텐츠 미리보기: 자동으로 만든 영상·미니게임·퀴즈를 보고 자막을 고친다
 // 서버 연결 시(LIVE): 이 매뉴얼로 만든 가장 최근 강좌(GET /api/courses → /api/courses/{id})를 보여 준다.
 //   만드는 중이면 몇 초마다 다시 불러온다. 자막 고치기는 아직 저장 API가 없어 화면에서만 바뀐다.
 function freshPreview() {
-  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false }
+  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false, confirmed: false }
 }
 let previewState = freshPreview()
 
-// 화면에 쓸 영상 장면·퀴즈 (가짜 데이터 또는 서버 강좌)
+// 화면에 쓸 영상 장면·게임·퀴즈 (가짜 데이터 또는 서버 강좌)
 function previewData() {
   const c = previewState.course
   if (!LIVE || !c) {
     return { scenes: VIDEO_STEPS, games: GAMES, quiz: QUIZ, video: null, items: null }
   }
   const b = c.body
-  const byId = Object.fromEntries((b.study_steps || []).map(st => [st.id, st]))
+  const steps = b.study_steps || []
+  const byId = Object.fromEntries(steps.map((st) => [st.id, st]))
   return {
-    scenes: (b.scenes || []).map(st => ({ name: `${st.id}단계 ${st.title}`, caption: st.detail })),
-    games: b.cards?.length ? [{ title: "작업 순서 맞추기", bars: (b.order || []).map(id => byId[id]?.title || id) }] : [],
+    scenes: (b.scenes ?? steps).map((st, i) => ({ name: `${i + 1}단계 ${st.title}`, caption: st.detail })),
+    games: b.cards && b.cards.length ? [{ title: '작업 순서 맞추기', bars: (b.order || []).map((id) => byId[id]?.title || id) }] : [],
     quiz: (b.quiz || []).map((q) => ({ q: q.prompt, a: q.choices[q.correct], step: `${q.step}단계` })),
     video: b.items?.video?.status === 'ready' ? Api.videoUrl(c.id) : null,
     items: b.items || null,
@@ -64,9 +65,12 @@ Pages['/preview'] = {
           <div class="scenes">${VIDEO_STEPS.map((v, i) => `<button class="${i <= s.scene ? 'on' : ''}" data-scene="${i}" title="${esc(v.name)}"></button>`).join('')}</div>
         </div>`
     } else if (s.tab === 'game') {
-      body = `<div class="card">${itemNote('game')}
-        ${GAMES.map(g => `<strong>${esc(g.title)}</strong><ol class="preview-list">${g.bars.map(b => `<li>${esc(b)}</li>`).join('')}</ol>`).join('')}
-      </div>`
+      body = `
+        <div class="card">
+          ${itemNote('game')}
+          ${GAMES.map((g, i) => `<strong>${i + 1}게임 · ${esc(g.title)}</strong><ol class="preview-list">${g.bars.map((b) => `<li>${esc(b)}</li>`).join('')}</ol>`).join('')}
+          <p class="muted small">작업자에게는 순서를 섞어서 보여 주고, 틀리면 이유를 알려 줘요.</p>
+        </div>`
     } else {
       body = `
         <div class="card">
@@ -111,10 +115,18 @@ Pages['/preview'] = {
                 <button class="btn primary" type="button" data-media-render hidden>선택 자료로 영상 생성</button>
               </details>` : ''}
             <div class="grow"></div>
-            ${LIVE ? '' : '<p class="muted small">자동 점검: ✓ 확인 항목 모두 처리 · ✓ 화면 넘침 없음 · ✓ 음성·화면 맞음 · ✓ 퀴즈 근거 확인</p>'}
+            ${LIVE ? '' : `<div class="card checks" id="checks">
+              <h2>자동 점검 ${s.confirmed ? '<span class="badge green">모두 통과</span>' : '<span class="badge orange">1개 걸림</span>'}</h2>
+              <ul class="small check-list">
+                <li>✓ 확인 항목 모두 처리 · 수치 항목 보류 없음</li>
+                <li>✓ 화면 넘침 없음 · 음성·화면 맞음 · 퀴즈 근거 확인</li>
+                ${s.confirmed ? '<li>✓ 원문과 다른 수정 값 확정함 (퀴즈 1번 45 N·m)</li>' : `<li class="bad">⚠ 원문과 다른 수정 값 1개 · 퀴즈 1번 정답 45 N·m (원문 40 N·m)
+                  <div class="check-btns"><a href="#/edit" class="link" id="fixGo" data-edit="quiz">고치러 가기 ›</a><button class="link" id="confirmVal">원문과 다르지만 이 값으로 확정</button></div></li>`}
+              </ul>
+            </div>`}
             <div class="bottom-btns side-btns">
               <a href="#/review" class="btn big" id="back">‹ 뒤로 가기</a>
-              ${LIVE ? '<a class="btn primary big" href="#/home">변환 작업으로</a>' : '<button class="btn primary big" id="done">다음 페이지 ›</button>'}
+              ${LIVE ? '<a class="btn primary big" href="#/home">변환 작업으로</a>' : `<button class="btn primary big" id="done" ${s.confirmed ? '' : 'disabled'}>다음 페이지 ›</button>`}
             </div>
           </aside>
         </div>
@@ -140,6 +152,8 @@ Pages['/preview'] = {
     const save = document.getElementById('capSave')
     if (save) save.onclick = () => { s.captions[s.scene] = document.getElementById('capInput').value; s.editing = false; render() }
     document.querySelectorAll('[data-edit]').forEach((a) => (a.onclick = () => { editState.tab = a.dataset.edit; editState.sel = 0 }))
+    const cv = document.getElementById('confirmVal')
+    if (cv) cv.onclick = () => { s.confirmed = true; render() } // 누른 사람·일시를 남긴다
     const done = document.getElementById('done')
     if (done) done.onclick = () => go('/download')
     const publish = document.getElementById('publish')
@@ -233,7 +247,6 @@ function bindStudioMedia(course) {
     }
   }
 }
-
 // 서버에서 이 매뉴얼의 최신 강좌를 불러온다. 만드는 중이면 3초 뒤 다시.
 let previewTimer = null
 async function loadCourse() {

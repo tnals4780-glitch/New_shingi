@@ -25,7 +25,8 @@ from Back_end.app.routers.media import list_media, media_file
 routes = APIRouter()
 COOKIE = 'wisync_session'
 TTL = 8 * 3600
-MAX_FILE = 16 * 1024 * 1024
+MAX_FILE = 50 * 1024 * 1024
+MAX_PHOTO = 16 * 1024 * 1024
 
 
 class SessionBook:
@@ -172,7 +173,7 @@ def upload(process: str = Form(max_length=100), version: str = Form(max_length=6
            user=Depends(admin), training=Depends(service)):
     data = file.file.read(MAX_FILE + 1)
     if not (0 < len(data) <= MAX_FILE and process.strip() and version.strip()):
-        raise InputError('공정·개정 번호를 입력하고 16 MB 이하의 지침서 파일을 선택해 주세요.')
+        raise InputError('공정·개정 번호를 입력하고 50 MB 이하의 지침서 파일을 선택해 주세요.')
     filename = Path((file.filename or 'manual').replace('\\', '/')).name[:180]
     try:
         key = register_manual(training.repo, training.files, training.model, process.strip(), version.strip(), filename, data, previous or None, vision=training.vision)
@@ -227,9 +228,9 @@ def safe_suffix(name):
 @routes.post('/manuals/{key}/photos', status_code=201)
 def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
-    data = file.file.read(MAX_FILE + 1)
+    data = file.file.read(MAX_PHOTO + 1)
     try:
-        if not 0 < len(data) <= MAX_FILE:
+        if not 0 < len(data) <= MAX_PHOTO:
             raise ValueError
         with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG']) as photo:
             if photo.width * photo.height > MAX_PIXELS:

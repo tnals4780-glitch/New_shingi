@@ -3,7 +3,7 @@
 // 서버 주소로 열면 각 화면이 services/prototype-api.js로 실제 API를 부른다.
 
 // 로그인 없이 볼 수 있는 화면 (/pkg… 결과물 화면도 로그인 없이 연다)
-const PUBLIC_ROUTES = ['/', '/login', '/signup']
+const PUBLIC_ROUTES = ['/', '/login', '/signup', '/pwfind']
 
 function render() {
   const path = location.hash.replace('#', '') || '/'
@@ -12,7 +12,7 @@ function render() {
   if (!page) return go('/') // 없는 주소는 화면 목록으로
 
   // 로그인 안 했으면 로그인 화면으로 보낸다
-  if (!PUBLIC_ROUTES.includes(path) && !path.startsWith('/pkg') && !Store.company) return go('/login')
+  if (!PUBLIC_ROUTES.includes(path) && !path.startsWith('/pkg') && !Store.company) { sessionStorage.setItem('after-login', path); return go('/login') }
 
   document.title = `${page.title} · WI-Sync`
   document.getElementById('app').innerHTML = page.render()
@@ -31,12 +31,12 @@ function go(path) {
 
 window.addEventListener('hashchange', render)
 window.addEventListener('DOMContentLoaded', async () => {
+  if (LIVE) document.querySelector('.slide-toggle')?.remove()
   if (LIVE && !location.hash.startsWith('#/pkg')) {
-    document.querySelector('.slide-toggle')?.remove()
     const requested = location.hash
     try {
       const me = await Api.session()
-      const permitted = requested === '#/results' ||
+      const permitted = requested === '#/me' || requested === '#/results' ||
         (me.role === 'educator' && requested === '#/requests')
       if (!requested || requested === '#/login' || (me.role !== 'admin' && !permitted)) {
         enterTeamHome(me)
