@@ -5,8 +5,10 @@ Pages['/signup'] = {
   render() {
     return `
       <main class="login">
+        ${themeToggle('float')}
         <form class="login-box wide" id="form" novalidate>
           <div class="login-title">회원가입</div>
+          ${LIVE ? '<div class="notice orange small">회원가입 API가 아직 없어 가입할 수 없어요. 관리자가 만든 계정으로 로그인해 주세요.</div>' : ''}
           <div class="sub center">이메일로 간단하게 가입해요.</div>
           <label>이메일 (아이디)<input id="email" type="email" placeholder="name@example.com" autocomplete="email" /></label>
           <div class="two">
@@ -19,11 +21,11 @@ Pages['/signup'] = {
             <label class="check all"><input type="checkbox" id="agreeAll" /> 전체 동의</label>
             <label class="check"><input type="checkbox" class="ag" data-need="1" /> 서비스 이용약관 동의 (필수)</label>
             <label class="check"><input type="checkbox" class="ag" data-need="1" /> 개인정보 수집·이용 동의 (필수)</label>
-            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 올린 매뉴얼과 결과물은 다운로드 7일 뒤 삭제되며 보관되지 않음을 확인 (필수)</label>
+            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 올린 매뉴얼과 만든 자료는 서버에 최대 7일만 임시 보관하고 자동 삭제됨을 확인 (필수)</label>
             <label class="check"><input type="checkbox" class="ag" /> 새 기능·이벤트 소식 받기 (선택)</label>
           </div>
           <div class="error" id="error"></div>
-          <button class="btn primary big">가입하기</button>
+          <button class="btn primary big">가입하고 인증 메일 받기</button>
           <div class="center small">이미 가입했나요? <a href="#/login"><b>로그인</b></a></div>
         </form>
       </main>`
@@ -45,8 +47,13 @@ Pages['/signup'] = {
       if ($('pw').value.length < 8 || !/[A-Za-z]/.test($('pw').value) || !/\d/.test($('pw').value)) return fail('비밀번호는 영문과 숫자를 섞어 8자 이상이에요.')
       if ($('pw').value !== $('pw2').value) return fail('비밀번호가 서로 달라요.')
       if (boxes.some((b) => b.dataset.need && !b.checked)) return fail('필수 항목에 동의해 주세요.')
+      if (LIVE) return fail('회원가입 API가 아직 없어요. 관리자가 만든 계정으로 로그인해 주세요.')
+      // 이메일 인증: 메일의 링크를 눌러야 매뉴얼을 올릴 수 있다 (시제품: 안내만 보여 주고 "인증했어요"로 넘어감)
       Store.company = { name: '', manager: $('name').value.trim(), email }
-      go('/home')
+      $('form').innerHTML = `<div class="login-title">인증 메일을 보냈어요</div>
+        <p class="sub center"><b>${email}</b>로 보낸 메일의 링크를 누르면 가입이 끝나요. 링크는 24시간 동안 쓸 수 있어요.</p>
+        <a href="#/home" class="btn primary big">인증했어요 (시제품)</a>
+        <div class="center small">메일이 안 왔나요? <a href="#/signup">다시 보내기</a></div>`
     }
   },
 }

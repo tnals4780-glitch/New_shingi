@@ -14,6 +14,10 @@ function freshPkg() {
   }
 }
 let pkgState = freshPkg()
+// 공용 기기에서도 기록이 섞이지 않게, 묶음을 처음 열면 학습자를 고르고 기록은 학습자별로 저장한다
+let pkgLearner = '홍길동'
+const PKG_LEARNERS = ['홍길동', '이영희', '박철수']
+const PKG_INFO = { manual: '판넬 조립 작업지침서', rev: 'Rev.3', revised: '2026.11.20', made: '2026.12.18', missing: ['부스바 체결 5단계 · 커버 나사 조임 기준 (담당자 확인 중)'] }
 
 function pkgHeader(where) {
   return `
@@ -22,6 +26,8 @@ function pkgHeader(where) {
       <span class="where">${where}</span>
       <div class="spacer"></div>
       <span class="me">오프라인 · 이 기기에 저장</span>
+      <a href="#/pkg/who" class="learner" id="learner" title="학습자 바꾸기">학습자 ${esc(pkgLearner)} · 바꾸기</a>
+      ${themeToggle()}
     </header>`
 }
 function learnSteps(now) {
@@ -65,12 +71,14 @@ Pages['/pkg'] = {
       ${pkgHeader('강좌 목록')}
       <main class="page worker">
         <div class="pkg-list">
-          <h1>판넬 조립 교육</h1>
-          <p class="sub">위에서부터 순서대로 배워요. 강좌마다 교육 영상 → 미니게임 → 퀴즈 순서예요.</p>
+          <div class="pkg-title"><h1>판넬 조립 교육</h1>
+          <p class="muted small ver">${PKG_INFO.manual} · ${PKG_INFO.rev} · 개정 ${PKG_INFO.revised} · 만든 날 ${PKG_INFO.made}</p>
+          <p class="sub">위에서부터 순서대로 배워요. 강좌마다 교육 영상 → 미니게임 → 퀴즈 순서예요.</p></div>
+          ${PKG_INFO.missing.length ? `<div class="notice orange small missing">확인 중이라 빠진 내용 ${PKG_INFO.missing.length}개: ${PKG_INFO.missing.join(', ')}</div>` : ''}
           <div class="overall"><div class="row-between"><strong>${done} / ${COURSES.length} 강좌 완료</strong><span class="muted small">퀴즈를 모두 맞히면 다음 강좌가 열려요</span></div>
-            <div class="bar"><div style="width:${(done / COURSES.length) * 100}%"></div></div></div>
+            <div class="bar"><div data-w="${(done / COURSES.length) * 100}%"></div></div></div>
           <ol class="csteps">${COURSES.map(row).join('')}</ol>
-          <p class="muted small note">학습 기록은 이 기기에만 저장돼요. 다른 기기에서는 처음부터 시작해요. · <a href="#/pkg/pretest">사전 평가 화면 보기</a></p>
+          <p class="muted small note">학습 기록은 이 기기에 학습자별로 저장돼요. 다른 기기에서는 처음부터 시작해요. · <a href="#/pkg/pretest">사전 평가 화면 보기</a></p>
         </div>
       </main>`
   },
@@ -96,8 +104,8 @@ Pages['/pkg/video'] = {
               <div class="subtitle">토크 렌치를 40 N·m로 맞추고, ①번 볼트부터 조입니다.</div>
             </div>
             <div class="progress">
-              <div class="track"><div class="fill" style="width:${fill}%"></div>${ticks.map((t) => `<span class="tick" style="left:${t}%"></span>`).join('')}</div>
-              <div class="row-between small"><span>노란 표시 = 작업 단계 경계 (눌러서 이동)</span><span>3 / 5단계</span></div>
+              <div class="track"><div class="fill" data-w="${fill}%"></div>${ticks.map((t) => `<span class="tick ${s.watched || t <= fill ? '' : 'later'}" data-left="${t}%"></span>`).join('')}</div>
+              <div class="row-between small"><span>노란 표시 = 작업 단계 경계 (${s.watched ? '눌러서 이동' : '본 구간까지 눌러서 이동'}) · 자막 켬</span><span>3 / 5단계</span></div>
             </div>
           </section>
           <aside class="info-cards">
@@ -192,7 +200,7 @@ Pages['/pkg/quiz'] = {
             <div class="dots">${list.map((_, k) => `<button class="${k === qz.i ? 'now' : qz.ans[k] ? 'done' : ''}" data-k="${k}" aria-label="${k + 1}번 문제"></button>`).join('')}<span class="small">${qz.i + 1} / ${list.length}</span></div>
           </div>
           <h2 class="q">${qz.i + 1}. ${q.q}</h2>
-          <div class="options">${q.opts.map((o) => `<button class="option ${qz.ans[qz.i] === o ? 'sel' : ''}" data-o="${o}">${o}</button>`).join('')}</div>
+          <div class="options">${(qz.mode === 'retry' ? [...q.opts].reverse() : q.opts).map((o) => `<button class="option ${qz.ans[qz.i] === o ? 'sel' : ''}" data-o="${o}">${o}</button>`).join('')}</div>
           ${qz.warn ? `<div class="notice orange small">${qz.warn}</div>` : ''}
         </div>
         <div class="bottom-btns">
@@ -252,8 +260,10 @@ Pages['/pkg/done'] = {
         <div class="result-cards">
           <div class="card"><span class="muted small">미니게임 (참고)</span><strong class="huge">${game} / ${GAMES.length}</strong><span class="small">게임 맞힘</span></div>
           <div class="card"><span class="muted small">퀴즈 (첫 제출 점수)</span><strong class="huge">${first} / ${QUIZ.length}</strong>
-            <button class="link left" id="why">해설 보기 ▾</button>
-            <div id="whyBox" hidden>${QUIZ.map((q, i) => `<p class="small">${wrong.includes(i) ? '✕' : '✓'} ${i + 1}. ${q.q} → <b>${q.a}</b><br><span class="muted">${q.why} · 영상 ${q.step} 다시 보기</span></p>`).join('')}</div>
+            <button class="link left" id="why">${pass ? '해설 보기 ▾' : '관련 영상 구간 보기 ▾'}</button>
+            <div id="whyBox" hidden>${pass
+              ? QUIZ.map((q, i) => `<p class="small">✓ ${i + 1}. ${q.q} → <b>${q.a}</b><br><span class="muted">${q.why} · 영상 ${q.step} 다시 보기</span></p>`).join('')
+              : wrong.map((i) => `<p class="small">✕ ${i + 1}. ${QUIZ[i].q}<br><span class="muted">영상 ${QUIZ[i].step} 다시 보기 · 정답·해설은 모두 맞힌 뒤 보여요</span></p>`).join('')}</div>
           </div>
         </div>
         <div class="card">
@@ -264,6 +274,7 @@ Pages['/pkg/done'] = {
           ${pass ? '' : `<button class="btn big" id="retry">틀린 문제 다시 풀기 (${wrong.length}개)</button>`}
           <button class="btn primary big" id="nextCourse" ${pass ? '' : 'disabled'}>${pass ? '다음 강좌: 접지선 연결 ›' : '🔒 다음 강좌'}</button>
         </div>
+        <div class="export-row"><button class="btn" id="export">학습 결과 내보내기 (CSV)</button><span class="muted small">학습자·강좌·사전/사후 점수·완료 일시를 파일로 저장해 담당자에게 내요.</span></div>
         ${pass ? '' : '<p class="hint center">퀴즈를 모두 맞히면 다음 강좌 버튼이 켜져요.</p>'}
       </main>`
   },
@@ -278,5 +289,30 @@ Pages['/pkg/done'] = {
       go('/pkg/quiz')
     }
     document.getElementById('nextCourse').onclick = () => { pkgState = freshPkg(); go('/pkg') }
+    document.getElementById('export').onclick = () => {
+      const csv = '\ufeff학습자,강좌,사전 평가,사후 첫 점수,완료,일시\n' + `${pkgLearner},부스바 체결,3/5,${s.firstScore ?? 4}/5,${(s.wrong || [3]).length ? '아니오' : '예'},${new Date().toLocaleString('ko-KR')}\n`
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'wisync_learning_result.csv'
+      document.body.appendChild(a); a.click(); a.remove()
+    }
+  },
+}
+
+// 학습자 고르기: 묶음을 처음 열면 나온다. 공용 기기에서 기록을 나눠 저장하기 위한 화면
+Pages['/pkg/who'] = {
+  title: '학습자 고르기',
+  render() {
+    return `
+      ${pkgHeader('학습자 고르기')}
+      <main class="page worker narrow">
+        <h1>누가 배우나요?</h1>
+        <p class="sub">이름(또는 사번)을 고르면 그 사람의 기록으로 이어서 배워요.</p>
+        <div class="who-list">${PKG_LEARNERS.map((n) => `<button class="option ${n === pkgLearner ? 'sel' : ''}" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+        <label>새 학습자<input id="newName" placeholder="이름 또는 사번" /></label>
+        <div class="bottom-btns"><button class="btn primary big" id="go">이 이름으로 시작</button></div>
+      </main>`
+  },
+  mount() {
+    document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { pkgLearner = b.dataset.n; render() }))
+    document.getElementById('go').onclick = () => { const v = document.getElementById('newName').value.trim(); if (v) { pkgLearner = v; PKG_LEARNERS.push(v) }; go('/pkg') }
   },
 }
