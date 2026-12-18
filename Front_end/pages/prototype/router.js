@@ -1,5 +1,6 @@
 // 라우터: 주소창의 # 뒤 경로(#/login, #/home …)를 보고 맞는 화면을 그린다.
 // 서버 없이 index.html을 더블클릭해도 동작하도록 해시(#) 방식을 쓴다.
+// 서버 주소로 열면 각 화면이 services/prototype-api.js로 실제 API를 부른다.
 
 // 로그인 없이 볼 수 있는 화면 (/pkg… 결과물 화면도 로그인 없이 연다)
 const PUBLIC_ROUTES = ['/', '/login', '/signup']
@@ -16,6 +17,10 @@ function render() {
   document.title = `${page.title} · WI-Sync`
   document.getElementById('app').innerHTML = page.render()
   window.scrollTo(0, 0)
+  // 막대 길이처럼 계산한 모양은 data-w(너비)·data-left(위치)로 받아 여기서 적용한다.
+  // (서버 보안 정책이 HTML 안의 style="…"을 막기 때문)
+  document.querySelectorAll('[data-w]').forEach((el) => (el.style.width = el.dataset.w))
+  document.querySelectorAll('[data-left]').forEach((el) => (el.style.left = el.dataset.left))
   if (page.mount) page.mount() // 버튼 클릭 등 동작 연결
 }
 
@@ -25,4 +30,22 @@ function go(path) {
 }
 
 window.addEventListener('hashchange', render)
-window.addEventListener('DOMContentLoaded', render)
+window.addEventListener('DOMContentLoaded', async () => {
+  if (LIVE && !location.hash.startsWith('#/pkg')) {
+    document.querySelector('.slide-toggle')?.remove()
+    const requested = location.hash
+    try {
+      const me = await Api.session()
+      const permitted = requested === '#/results' ||
+        (me.role === 'educator' && requested === '#/requests')
+      if (!requested || requested === '#/login' || (me.role !== 'admin' && !permitted)) {
+        enterTeamHome(me)
+      } else {
+        Store.company = { name: '', manager: me.username, role: me.role }
+      }
+    } catch {
+      Store.company = null
+    }
+  }
+  render()
+})

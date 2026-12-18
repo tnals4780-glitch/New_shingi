@@ -14,6 +14,13 @@ _RANGE = re.compile(
     re.I,
 )
 _TORQUE_NOTE = re.compile(r"토크|torque|\d\s*(?:N\s*[/·.*-]?\s*m|kgf)", re.I)
+_FORM_SLASH_UNIT = re.compile(r"N[ \t]*/[ \t]*M", re.I)
+_QUANTITY_ONLY = re.compile(
+    r"(?:수량\s*[:：]?\s*|qty\.?\s*[:：]?\s*)?"
+    r"\d+(?:[.,]\d+)?(?:\s*[-~～–]\s*\d+(?:[.,]\d+)?)?"
+    r"\s*(?:ea\.?|pcs?\.?|개|세트|sets?)", re.I,
+)
+_NUMBERED_OPERATION = re.compile(r"^\s*\d+(?:[.)．]\s*|\s{2,})\S")
 
 
 def has_technical_data(text: str) -> bool:
@@ -58,6 +65,14 @@ def verified_fields(quote: str, facts, issues: list[str]) -> dict[str, str | Non
             if not any(token.search(text) for text in prose):
                 issues.append(f"{aliases[0]} 항목의 근거가 없어 값을 제외했습니다.")
                 value = ""
+            elif key in {"spec", "direction"} and any(
+                line.strip() == value and _NUMBERED_OPERATION.match(line) for line in prose
+            ):
+                issues.append(f"{aliases[0]} 항목에 작업 문장 전체가 들어가 필드에서 제외했습니다.")
+                value = ""
+        if key in {"spec", "condition"} and _QUANTITY_ONLY.fullmatch(value.strip()):
+            issues.append(f"{aliases[0]} 항목에 자재 수량이 들어가 필드에서 제외했습니다. 원문 수량을 확인하세요.")
+            value = ""
         result[key] = value or None
     return result
 
@@ -87,6 +102,8 @@ def form_torque(text: str, notes: list[str], issues: list[str]) -> tuple[str | N
     if not value or _RANGE.search(value[2]) or any(_TORQUE_NOTE.search(note) for note in notes):
         issues.append("토크 칸과 비고에서 적용할 값과 단위를 확인하세요.")
         return None, None
+    if _FORM_SLASH_UNIT.fullmatch(value[2].strip()):
+        return value[1], "N·m"
     unit = _UNIT.fullmatch(value[2])
     if not unit:
         issues.append("토크 단위를 확인할 수 없습니다. 표의 원문 표기를 확인하세요.")
