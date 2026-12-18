@@ -293,3 +293,27 @@ label input:focus, label select:focus, .choice-input:focus, .caption-edit input:
 @media (max-width: 767px) { .bottom-btns > * { white-space: nowrap; padding-left: 10px; padding-right: 10px; } .tabs-row { margin-top: 16px; } }
 /* 미리보기: 오른쪽 열 아래 뒤로 가기 + 다음 페이지 */
 .side-btns { margin: 0; gap: 8px; position: static !important; padding: 0 !important; background: none !important; }
+
+/* 다크 모드 버튼: 머리글 맨 오른쪽 48×48 아이콘 버튼 (해·달) */
+.theme-toggle { width: 48px; height: 48px; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--ink); cursor: pointer; padding: 0; flex: none; }
+.theme-toggle:hover { background: var(--surface-1); }
+.topbar .theme-toggle { margin-right: -16px; border-left: 1px solid var(--hairline); }
+.theme-toggle.float { position: fixed; top: 0; right: 0; z-index: 60; border-left: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); background: var(--canvas); }
+
+/* 홈 작업 목록: 변환 중·변환 실패 상태, 삭제 버튼과 확인 창 (_36) */
+.mini-bar { height: 4px; background: var(--surface-2); margin: 8px 0 2px; max-width: 320px; }
+.mini-bar > div { height: 100%; background: var(--primary); }
+.job-note { margin-top: 2px; }
+.job-failed .job-note { color: var(--error); }
+.btn.ghost-wait { border-color: var(--hairline); color: var(--ink-subtle); background: var(--canvas); cursor: default; display: inline-flex; align-items: center; }
+.btn.ghost-wait:hover { background: var(--canvas); color: var(--ink-subtle); }
+.list-row .del { margin-left: 12px; color: var(--ink-muted); min-height: 44px; min-width: 44px; font-size: 14px; }
+.list-row .del:hover { color: var(--error); text-decoration: underline; }
+.btn.danger { background: var(--error); border-color: var(--error); color: #fff; }
+.btn.danger:hover { background: #b81922; border-color: #b81922; color: #fff; }
+.modal-back { position: fixed; inset: 0; background: rgba(22, 22, 22, .5); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.modal { background: var(--canvas); color: var(--ink); width: 100%; max-width: 480px; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.modal h2 { font-size: 20px; font-weight: 400; margin: 0 0 8px; }
+.modal p { margin: 0; }
+.modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.empty.card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 32px; }
