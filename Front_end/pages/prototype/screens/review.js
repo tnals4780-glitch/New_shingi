@@ -16,13 +16,22 @@ function reviewItems() {
   const list = []
   doc.outline.forEach((step, stepIndex) => {
     step.issues.forEach((issue) => {
-      const field = step.spec ? 'spec' : 'detail'
       const page = (step.locator.match(/(\d+)쪽/) || [])[1]
-      const candidates = [[step[field], field === 'spec' ? '정리한 규격' : '정리한 내용']]
-      if (field === 'detail' && step.quote !== step.detail) candidates.push([step.quote, '원문 문장'])
+      // 토크 문제는 규격 칸이 아니라 정리 내용의 "토크 …" 줄에서 값을 고른다 (공정표 단계)
+      const torque = /토크/.test(issue) && (step.detail || '').match(/^토크\s+(.+)$/m)
+      const field = step.spec ? 'spec' : 'detail'
+      let candidates, apply
+      if (torque) {
+        candidates = [[torque[1].trim(), '원문 표 토크 칸 그대로']]
+        apply = (st, v) => { st.detail = st.detail.replace(/^토크\s+.+$/m, '토크 ' + v) }
+      } else {
+        candidates = [[step[field], field === 'spec' ? '정리한 규격' : '정리한 내용']]
+        if (field === 'detail' && step.quote !== step.detail) candidates.push([step.quote, '원문 문장'])
+        apply = (st, v) => { st[field] = v }
+      }
       list.push({
         type: issueType(issue), title: `${stepIndex + 1}단계 · ${step.title}`, page, locator: step.locator,
-        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, field,
+        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply,
       })
     })
   })
@@ -97,7 +106,7 @@ Pages['/review'] = {
             <input class="choice-input" id="typed" placeholder="직접 입력" />
             <button class="link" id="hold">정할 수 없어요 · 보류(사유 남기기)</button>
             <div class="grow"></div>
-            <button class="btn primary big" id="next" ${s.choice && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
+            <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
           </section>
         </div>
       </main>`
@@ -105,7 +114,19 @@ Pages['/review'] = {
   mount() {
     bindLogout()
     const s = reviewState
-    const rerender = () => render()
+    // 다시 그려도 화면 스크롤과 왼쪽 목록 스크롤 위치를 그대로 둔다 (항목을 눌러도 맨 위로 튀지 않게)
+    const rerender = () => {
+      const y = window.scrollY
+      const list = document.querySelector('.review .groups')
+      s.listScroll = list ? list.scrollTop : s.listScroll
+      render()
+      window.scrollTo(0, y)
+    }
+    const groups = document.querySelector('.review .groups')
+    if (groups) {
+      groups.scrollTop = s.listScroll || 0
+      groups.onscroll = () => { s.listScroll = groups.scrollTop }
+    }
     if (LIVE) {
       // 처음 들어오면 매뉴얼을 불러온다
       if (!Store.job || !Store.job.id) return go('/home')
@@ -155,7 +176,7 @@ Pages['/review'] = {
     })
     document.getElementById('typed').oninput = (e) => {
       s.choice = e.target.value || null
-      document.getElementById('next').disabled = !s.choice
+      document.getElementById('next').disabled = s.choice === null
       document.querySelectorAll('.choice').forEach((c) => c.classList.remove('sel'))
     }
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
@@ -167,7 +188,7 @@ Pages['/review'] = {
       const item = ITEMS[s.index]
       const steps = s.doc.outline.map((st) => ({ ...st, issues: [...st.issues] }))
       const step = steps[item.stepIndex]
-      step[item.field] = s.choice
+      item.apply(step, s.choice)
       step.issues = step.issues.filter((t) => t !== item.issue)
       s.busy = true; s.error = ''; rerender()
       try {
@@ -177,11 +198,17 @@ Pages['/review'] = {
         Object.assign(s, { done: [], choice: null, index: 0, busy: false,
           error: back ? '서버 점검에서 같은 문제가 다시 나왔어요. 원문과 맞는 값인지 다시 확인해 주세요.' : '' })
       } catch (err) {
-        s.busy = false; s.error = err.message
+        s.busy = false; s.error = friendlyError(err.message)
       }
       rerender()
     }
   },
+}
+
+// 서버 오류 문구의 영어 항목 이름을 우리말로 (예: "spec 항목에 원문 근거가 없습니다" → "규격 칸에…")
+function friendlyError(message) {
+  const names = { spec: '규격', part: '부품', tool: '공구', condition: '적용 조건', direction: '방향', caution: '주의사항' }
+  return String(message).replace(/\b(spec|part|tool|condition|direction|caution) 항목/g, (_, k) => `${names[k]} 칸`)
 }
 
 // ---- 서버 연결용 보조 화면 ----
