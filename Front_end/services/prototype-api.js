@@ -17,8 +17,7 @@ const Api = {
     })
     const body = await res.json().catch(() => ({}))
     if (res.status === 401 && path !== '/login') {
-      Store.company = null
-      Store.job = null
+      sessionStorage.clear()
       go('/login')
     }
     if (!res.ok) {

@@ -2,7 +2,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-MAX_PAGES = 300
+MAX_PAGES = 500
 MAX_PDF_TEXT = MAX_PAGES * 4_000
 MAX_TEXT = 110_000
 MAX_ASSETS = MAX_PAGES
