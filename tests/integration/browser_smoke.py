@@ -2,7 +2,7 @@
 import os
 from urllib.parse import urlparse
 
-import fitz
+import pymupdf as fitz
 from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://127.0.0.1:8765'
