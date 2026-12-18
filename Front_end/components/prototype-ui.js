@@ -40,9 +40,9 @@ function header() {
     <header class="topbar">
       <a href="#/home" class="logo">WI-Sync</a>
       ${c.name ? `<span class="role">${c.name}</span>` : ''}
-      <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a></nav>
+      <nav class="menu"><a href="#/home" class="${on('/home') || on('/me') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a></nav>
       <div class="spacer"></div>
-      <span class="me">${c.manager || ''} 님</span>
+      <a href="#/me" class="me" id="meLink" title="내 정보">${esc(c.manager || '')} 님</a>
       <a href="#/login" class="logout" id="logout">로그아웃</a>
       ${themeToggle()}
     </header>`
@@ -56,9 +56,9 @@ function steps(current) {
     .join('')}</div>`
 }
 
-// "우리는 보관하지 않아요" 안내 띠
+// 7일 임시 보관 안내 띠
 function noStoreBanner() {
-  return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 결과물은 보관하지 않아요. 다운로드한 뒤 7일 동안 다시 받을 수 있고, 그다음 자동 삭제돼요. 받지 않아도 7일 뒤 삭제돼요.</div>`
+  return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 자료는 서버에 최대 7일만 임시 보관하고 자동 삭제해요. 받으면 받은 날부터, 받지 않으면 올린 날부터 7일이에요. 작업은 올린 본인만 볼 수 있어요.</div>`
 }
 
 function ph(label, cls = '') {

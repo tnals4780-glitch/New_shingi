@@ -12,7 +12,7 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하 · 다운로드 7일 뒤 삭제</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하 · 서버에 최대 7일 임시 보관</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
@@ -20,9 +20,14 @@ Pages['/upload'] = {
             <label>개정일<input id="date" type="date" /></label>
             <div class="error" id="error"></div>
             <button class="btn primary big" id="submit" disabled>업로드하고 정리 시작</button>
+            <p class="muted small" id="afterHint">판·개정일은 결과 파일 이름과 작업자 화면 첫머리에 들어가 구판과 구별돼요.</p>
             <div id="progress" hidden>
               <div class="bar"><div id="bar" data-w="0%"></div></div>
               <p class="muted small" id="progressText"></p>
+${LIVE ? '' : `
+              <p class="muted small">창을 닫아도 변환은 계속돼요. 끝나면 홈 상태가 "확인할 항목 n개"로 바뀌어요.</p>
+              <a href="#/home" class="btn" id="waitHome">홈에서 기다리기</a>
+              `}
             </div>
           </div>
         </div>
@@ -90,9 +95,9 @@ Pages['/upload'] = {
     // 진행률을 흉내 내고 끝나면 내용 확인 화면으로 자동 이동
     $('submit').onclick = () => {
       if (LIVE) return sendFile()
-      $('submit').hidden = true
+      $('submit').hidden = true; $('afterHint').hidden = true
       $('progress').hidden = false
-      const stages = ['PDF 올리는 중', '텍스트·표 추출 중', '작업 단계별로 나누는 중', '오류·모순 찾는 중']
+      const stages = ['차례 기다리는 중 · PDF 올리는 중', '텍스트·표 추출 중', '작업 단계별로 나누는 중', '오류·모순 찾는 중']
       let p = 0
       const timer = setInterval(() => {
         p += 5

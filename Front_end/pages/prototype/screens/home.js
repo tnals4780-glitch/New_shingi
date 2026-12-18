@@ -1,5 +1,5 @@
 // CVT_HOME_01 변환 작업 홈
-// 상태 6가지: 변환 중 · 변환 실패 · 확인할 항목 n개 · 미리보기 중 · 다운로드 대기 · 다운로드함
+// 상태 8가지: 대기 중 · 변환 중 · 변환 실패 · 확인할 항목 n개 · 생성 중 · 미리보기 중 · 다운로드 대기 · 다운로드함
 // 작업마다 "삭제" 버튼 → 확인 창 → 원본 PDF와 만든 자료를 서버에서 바로 지운다.
 // 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 준다. 삭제 API는 아직 없어 서버 화면에는 삭제 버튼을 두지 않는다.
 const homeState = { deleted: [], asking: null, done: '' }
@@ -8,7 +8,7 @@ Pages['/home'] = {
   render() {
     // 상태별로 이어서 갈 화면과 버튼 (변환 중에는 이어서 갈 화면이 없다)
     const next = { failed: '/upload', review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
-    const tone = { converting: 'blue', failed: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
+    const tone = { waiting: 'blue', making: 'blue', converting: 'blue', failed: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
     const btn = { failed: '다시 올리기', review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
     const jobs = SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id))
     const ask = SAMPLE_JOBS.find((j) => j.id === homeState.asking)
@@ -29,21 +29,21 @@ Pages['/home'] = {
             <li class="list-row job-${j.status}">
               <span class="doc-icon">📄</span>
               <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}</div>
-                ${j.status === 'converting' ? '<div class="mini-bar"><div data-w="45%"></div></div>' : ''}
+                ${j.status === 'converting' ? '<div class="mini-bar"><div data-w="45%"></div></div>' : j.status === 'making' ? '<div class="mini-bar"><div data-w="60%"></div></div>' : ''}
                 ${j.note ? `<div class="muted small job-note">${j.note}</div>` : ''}</div>
               <span class="badge ${tone[j.status]}">${j.label}</span>
-              ${btn[j.status] ? `<a href="#${next[j.status]}" class="btn ${['ready', 'downloaded'].includes(j.status) ? '' : 'primary'}">${btn[j.status]}</a>` : '<span class="btn ghost-wait" aria-disabled="true">변환 중…</span>'}
+              ${btn[j.status] ? `<a href="#${next[j.status]}" class="btn ${['ready', 'downloaded'].includes(j.status) ? '' : 'primary'}">${btn[j.status]}</a>` : `<span class="btn ghost-wait" aria-disabled="true">${j.status === 'waiting' ? '대기 중…' : j.status === 'making' ? '생성 중…' : '변환 중…'}</span>`}
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        <p class="muted small">다운로드한 작업도 7일 동안은 남아 있어 다시 받을 수 있어요. 그 뒤에는 서버에서 지워지고 목록에서 사라져요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}</p>
+        <p class="muted small">받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}</p>
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
         <div class="modal">
           <h2 id="delTitle">이 작업을 삭제할까요?</h2>
           <p><strong>${ask.name}</strong> (${ask.rev})</p>
-          <p class="muted">${ask.status === 'converting' ? '변환을 멈추고 ' : ''}올린 PDF와 만든 자료(영상·미니게임·퀴즈)를 서버에서 바로 지워요. 지운 뒤에는 되돌리거나 다시 받을 수 없어요.</p>
+          <p class="muted">${['converting', 'waiting', 'making'].includes(ask.status) ? '처리를 멈추고 ' : ''}올린 PDF와 만든 자료(영상·미니게임·퀴즈)를 서버에서 바로 지워요. 지운 뒤에는 되돌리거나 다시 받을 수 없어요.</p>
           <div class="modal-btns"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delOk">삭제</button></div>
         </div>
       </div>` : ''}`

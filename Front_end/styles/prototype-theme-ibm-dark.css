@@ -85,3 +85,6 @@
 [data-theme="dark"] .learn-steps .now { background: var(--primary); color: #fff; }
 [data-theme="dark"] .modal { background: #262626; }
 [data-theme="dark"] .modal-back { background: rgba(0, 0, 0, .6); }
+/* _39 추가 */
+[data-theme=dark] .check-list .bad { background: #3a2f0b; color: var(--ink); }
+[data-theme=dark] .danger-zone { border-color: #750e13; }
