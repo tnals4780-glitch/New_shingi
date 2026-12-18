@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from Back_end.app.agents.registry import GENERATORS, resolve
@@ -78,7 +78,7 @@ def create_app():
             except ValueError:
                 length = 0
             if not 0 < length <= MAX_FILE + 65536:
-                return JSONResponse({'detail': '요청은 16 MB 이하의 파일을 포함해야 합니다.'}, status_code=413)
+                return JSONResponse({'detail': '요청은 50 MB 이하의 파일을 포함해야 합니다.'}, status_code=413)
         response = await call_next(request)
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -89,7 +89,8 @@ def create_app():
 
     @app.get('/', include_in_schema=False)
     def home():
-        return FileResponse(FRONTEND / 'pages/dashboard/index.html')
+        # 첫 화면 = 웹 시제품(로그인부터). 시제품이 상대 경로(../../styles)를 써서 파일을 직접 주지 않고 주소를 옮긴다.
+        return RedirectResponse('/assets/pages/prototype/index.html#/login')
 
     # 화면과 API를 같은 주소로 제공해 세션 쿠키와 브라우저 보안 정책을 함께 적용합니다.
     app.include_router(routes, prefix='/api')

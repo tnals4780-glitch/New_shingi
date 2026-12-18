@@ -2,7 +2,7 @@
 // 내용 확인의 "전체 내용 보기·수정"과 미리보기의 "수정"에서 들어온다.
 // 맨 위 탭은 그대로 두고, 아래 목록·수정 칸만 바꿔 그린다(화면 전체를 다시 열지 않음).
 // 고친 값은 저장 버튼 없이 뒤에서 자동 저장하고, 영상 자막을 고치면 그 장면 음성을 뒤에서 다시 만든다.
-let editState = { tab: 'quiz', sel: 0, dirty: false, saved: '김OO · 10:20', voice: '' }
+let editState = { tab: 'quiz', sel: 0, dirty: false, saved: '10:20', voice: '' }
 
 function editLower() {
   const s = editState
@@ -63,7 +63,7 @@ function editLower() {
 }
 
 const EDIT_WARN = '<div class="notice orange small" id="warn">원문 근거와 다른 값이에요. 저장은 됐고, 원문 보기로 근거를 확인해 주세요. 다운로드 전 자동 점검에서 다시 확인해요.</div>'
-const editTime = () => { const d = new Date(); return `김OO · ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+const editTime = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 let saveTimer = null
 let voiceTimer = null
 
@@ -106,6 +106,7 @@ Pages['/edit'] = {
     return `
       ${header()}
       <main class="page">
+        ${mockBanner('직접 수정 저장')}
         ${steps(s.tab === 'text' ? 1 : 2)}
         <div class="title-row">
           <div>

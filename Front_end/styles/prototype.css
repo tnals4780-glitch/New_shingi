@@ -103,7 +103,8 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 .form { display: flex; flex-direction: column; gap: 14px; }
 
 /* 내용 확인 3단 배치 */
-.review { display: grid; grid-template-columns: 280px 1fr 1fr; gap: 16px; align-items: stretch; }
+/* 원문(가운데)을 오른쪽 입력 칸보다 넓게. minmax(0, …)라 원문 그림이 칸 밖으로 밀고 나가지 않는다 */
+.review { display: grid; grid-template-columns: 260px minmax(0, 3fr) minmax(320px, 2fr); gap: 16px; align-items: start; }
 .review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .item { width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .item.sel { border: 2px solid var(--dark); }
@@ -232,3 +233,21 @@ label input, .choice-input, .caption-edit input { padding: 12px; border: 1px sol
 .topbar a, .topbar span { white-space: nowrap; }
 @media (max-width: 767px) { .topbar { padding: 0 12px; gap: 10px; } .topbar .role, .topbar .me { display: none; } .topbar .menu { margin-left: 0; } }
 label select { padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 400; background: #fff; }
+
+/* 서버 연결: 원문 PDF 쪽 그림 (내용 확인 화면 가운데) */
+.page-image { display: block; width: 100%; max-width: 100%; height: auto; border: 1px solid #e0e0e0; margin: 0; }
+/* 내용 확인: 원문 칸. 그림이 아무리 커도 이 칸 안에서만 보이고, 입력 칸(오른쪽)을 덮지 않는다 */
+.review .source { overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+.source-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.source-view { max-height: 70vh; overflow: auto; border: 1px solid #e0e0e0; background: #fff; }
+.source-view .page-image { border: 0; }
+/* 내용 확인 PC 화면: 왼쪽 목록만 따로 스크롤되고, 원문·입력 칸은 화면에 고정 (엑셀 틀 고정처럼) */
+.review .groups, .review .source, .review .side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.review .groups { overscroll-behavior: contain; padding-right: 4px; }
+.review .source-view { max-height: calc(100vh - 320px); min-height: 240px; }
+/* 태블릿·모바일(한 줄로 쌓임): 목록을 화면 절반 높이 상자에 넣어 원문·입력 칸이 바로 아래 보이게 */
+@media (max-width: 1199px) {
+  .review .groups, .review .source, .review .side { position: static; max-height: none; overflow: visible; }
+  .review .groups { max-height: 50vh; overflow-y: auto; border-bottom: 1px solid #e0e0e0; }
+  .review .source-view { max-height: 70vh; }
+}
