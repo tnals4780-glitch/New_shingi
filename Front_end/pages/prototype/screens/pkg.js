@@ -22,6 +22,7 @@ function pkgHeader(where) {
       <span class="where">${where}</span>
       <div class="spacer"></div>
       <span class="me">오프라인 · 이 기기에 저장</span>
+      ${themeToggle()}
     </header>`
 }
 function learnSteps(now) {
