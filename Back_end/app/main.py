@@ -1,12 +1,14 @@
 import os
+from http import HTTPStatus
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from Back_end.app.agents.registry import GENERATORS, resolve
 from Back_end.app.agents.video.theme import THEMES
@@ -16,9 +18,12 @@ from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
 from database.db.training import Repository
+from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
 
 FRONTEND = Path(__file__).resolve().parents[2] / 'Front_end'
+# 문구 없이 올라온 오류도 화면에 그대로 보여 줄 수 있게 한국어 detail로 바꿉니다.
+DEFAULT_DETAIL = {404: '요청한 자료를 찾을 수 없습니다.', 405: '지원하지 않는 요청 방식입니다.'}
 
 
 def create_app():
@@ -68,6 +73,14 @@ def create_app():
     async def validation_error(request, exc):
         return JSONResponse({'detail': '필수 입력과 형식을 확인해 주세요.'}, status_code=422)
 
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request, exc):
+        # 오류 바디는 항상 {"detail": "화면에 보여 줄 문장"} (spec: PM/docs/WEB_API.md#2. 공통 규칙)
+        detail = exc.detail
+        if not isinstance(detail, str) or detail == HTTPStatus(exc.status_code).phrase:
+            detail = DEFAULT_DETAIL.get(exc.status_code, '요청을 처리하지 못했습니다.')
+        return JSONResponse({'detail': detail}, status_code=exc.status_code, headers=getattr(exc, 'headers', None))
+
     @app.middleware('http')
     async def security(request, call_next):
         if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
@@ -98,6 +111,13 @@ def create_app():
     @app.get('/training', include_in_schema=False)
     def learner_home():
         return RedirectResponse('/assets/pages/prototype/index.html?live=1#/pkg')
+
+    @app.get('/api/health', response_model=Health, status_code=200)
+    def health(request: Request):
+        # 로그인 없이 서버 기동 여부만 알려 줍니다. 계정·자료 정보는 넣지 않습니다.
+        # spec: Back_end/prompts/fastapi.md#5단계: 검증
+        training = request.app.state.training
+        return {'status': 'ok', 'mode': 'local' if training.model else 'demo'}
 
     # 화면과 API를 같은 주소로 제공해 세션 쿠키와 브라우저 보안 정책을 함께 적용합니다.
     app.include_router(routes, prefix='/api')

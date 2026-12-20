@@ -126,3 +126,8 @@ class GameContent(Model):
         if sorted(card.id for card in self.cards) != self.order or len(set(self.order)) != len(self.order):
             raise ValueError('카드와 정답 순서가 일치하지 않습니다.')
         return self
+
+
+class Health(BaseModel):
+    status: Literal['ok']
+    mode: Literal['local', 'demo']

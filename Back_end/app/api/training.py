@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-import fitz
+import pymupdf as fitz
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
@@ -259,7 +259,7 @@ def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training
 def photo(key: str, name: str, user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
     if not any(item['name'] == name for item in document['assets']):
-        raise HTTPException(404)
+        raise HTTPException(404, '사진을 찾을 수 없습니다.')
     return FileResponse(training.files / key / name, media_type='image/png')
 
 
@@ -322,7 +322,7 @@ def submit(key: str, kind: str, payload: Answers, user=Depends(identity), traini
     if user[1] not in {'learner', 'educator'}:
         raise HTTPException(403, '교육 담당자 또는 학습자 계정이 필요합니다.')
     if kind not in {'quiz', 'game'} or course['status'] != 'published':
-        raise HTTPException(404)
+        raise HTTPException(404, '제출할 수 있는 퀴즈·게임이 없습니다.')
     return training.score(course, user[0], kind, payload.answers, record=user[1] == 'learner')
 
 
