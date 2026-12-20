@@ -16,7 +16,7 @@ function previewData() {
   const steps = b.study_steps || []
   const byId = Object.fromEntries(steps.map((st) => [st.id, st]))
   return {
-    scenes: steps.map((st, i) => ({ name: `${i + 1}단계 ${st.title}`, caption: st.detail })),
+    scenes: (b.scenes ?? steps).map((st, i) => ({ name: `${i + 1}단계 ${st.title}`, caption: st.detail })),
     games: b.cards && b.cards.length ? [{ title: '작업 순서 맞추기', bars: (b.order || []).map((id) => byId[id]?.title || id) }] : [],
     quiz: (b.quiz || []).map((q) => ({ q: q.prompt, a: q.choices[q.correct], step: `${q.step}단계` })),
     video: b.items?.video?.status === 'ready' ? Api.videoUrl(c.id) : null,
@@ -39,6 +39,13 @@ Pages['/preview'] = {
     if (s.scene >= VIDEO_STEPS.length) s.scene = 0
     const job = Store.job || { name: '판넬 조립 작업지침서' }
     const generating = LIVE && s.course.status === 'generating'
+    const publishable = LIVE && s.course.status === 'review' &&
+      ['video', 'game', 'quiz'].every(kind => D.items?.[kind]?.status === 'ready')
+    const playLinks = LIVE && ['review', 'published'].includes(s.course.status)
+      ? [['video', '교육 영상 재생', D.video], ['game', '미니게임 실행', GAMES.length], ['quiz', '퀴즈 풀기', QUIZ.length]]
+        .filter(([, , available]) => available)
+        .map(([kind, title]) => `<a class="btn" href="${Api.player(s.course.id, kind)}">${title}</a>`).join(' ')
+      : ''
     const itemNote = (kind) => (D.items && D.items[kind] && D.items[kind].status !== 'ready'
       ? `<div class="notice ${D.items[kind].status === 'failed' ? 'red' : 'blue'} small">${ITEM_STATUS[D.items[kind].status] || esc(D.items[kind].status)}${D.items[kind].error ? ' · ' + esc(D.items[kind].error) : ''}</div>` : '')
 
@@ -52,9 +59,9 @@ Pages['/preview'] = {
           ${D.video
             ? `<video class="video" controls playsinline preload="metadata" src="${D.video}"></video>`
             : `<div class="video"><span class="marker">①</span><span class="muted">${LIVE ? '영상이 아직 없어요. 아래 장면별 자막만 먼저 보여 드려요.' : '영상 화면 (매뉴얼 그림 + 번호 표시 + 음성 해설)'}</span></div>`}
-          ${s.editing
+          ${!LIVE && s.editing
             ? `<div class="caption-edit"><input id="capInput" value="${esc(s.captions[s.scene])}" /><button class="btn primary" id="capSave">저장 (이 장면 음성만 다시 만들기)</button></div>`
-            : `<button class="caption" id="capEdit">${esc(s.captions[s.scene])} ✎</button>`}
+            : LIVE ? `<p class="caption">${esc(s.captions[s.scene])}</p>` : `<button class="caption" id="capEdit">${esc(s.captions[s.scene])} ✎</button>`}
           <div class="scenes">${VIDEO_STEPS.map((v, i) => `<button class="${i <= s.scene ? 'on' : ''}" data-scene="${i}" title="${esc(v.name)}"></button>`).join('')}</div>
         </div>`
     } else if (s.tab === 'game') {
@@ -77,7 +84,8 @@ Pages['/preview'] = {
       <main class="page">
         ${steps(2)}
         <h1>미리보기</h1>
-        <p class="sub">${esc(job.name)} · ${generating ? '교육 영상, 미니게임, 퀴즈를 만드는 중이에요. 잠시 뒤 자동으로 새로 고쳐요.' : '확인한 내용으로 교육 영상, 미니게임, 퀴즈를 자동으로 만들었어요.'}</p>
+        <p class="sub">${esc(job.name)} · ${generating ? '교육 콘텐츠를 만드는 중입니다.' : '콘텐츠별 생성 결과를 확인하세요.'}</p>
+        ${s.error ? `<p class="error" role="alert">${esc(s.error)}</p>` : ''}
         <div class="publish">
           <section class="card gray">
             <div class="tabs">${tabBtn('video', '교육 영상')}${tabBtn('game', '미니게임')}${tabBtn('quiz', '퀴즈')}</div>
@@ -90,11 +98,22 @@ Pages['/preview'] = {
               <div class="row-between"><span>🎮 미니게임</span><span class="muted">순서 맞추기 ${GAMES.length}게임</span><a href="#/edit" class="link" data-edit="game">수정</a></div>
               <div class="row-between"><span>✎ 퀴즈</span><span class="muted">${QUIZ.length}문제</span><a href="#/edit" class="link" data-edit="quiz">수정</a></div>
             </div>
-            <div class="card">
+            ${LIVE ? `<div class="card"><h2>교육 화면</h2>${playLinks || '<p>생성된 콘텐츠가 여기에 표시됩니다.</p>'}
+              ${publishable ? '<label><input id="publish-check" type="checkbox"> 영상·미니게임·퀴즈를 원문과 대조했습니다.</label><button class="btn primary" id="publish" type="button" disabled>승인하고 게시</button>' : ''}
+              ${s.course.status === 'published' ? '<p>게시됨</p>' : ''}</div>` : `<div class="card">
               <h2>받게 될 파일</h2>
               <p class="small">오프라인 HTML 묶음(zip) 하나. 사내 PC·태블릿에서 인터넷 없이 열 수 있어요.</p>
               <a href="#/pkg" class="link">작업자 화면으로 열어 보기 ›</a>
-            </div>
+            </div>`}
+            ${LIVE && ['review', 'published', 'failed'].includes(s.course.status) ? `
+              <details class="card" id="studio-media">
+                <summary>영상에 작업실 이미지·음성 연결</summary>
+                <p>승인된 단계 중 1~32개를 골라 영상을 다시 만듭니다.</p>
+                <form><label>작업실 프로젝트 · 개정 <input name="collection" maxlength="80" required value="${esc((s.course.process + ' ' + s.course.version).slice(0, 80))}"></label>
+                  <button class="btn" type="submit">단계별 자료 불러오기</button></form>
+                <p role="status"></p><div data-media-steps></div>
+                <button class="btn primary" type="button" data-media-render hidden>선택 자료로 영상 생성</button>
+              </details>` : ''}
             <div class="grow"></div>
             ${LIVE ? '' : `<div class="card checks" id="checks">
               <h2>자동 점검 ${s.confirmed ? '<span class="badge green">모두 통과</span>' : '<span class="badge orange">1개 걸림</span>'}</h2>
@@ -107,7 +126,7 @@ Pages['/preview'] = {
             </div>`}
             <div class="bottom-btns side-btns">
               <a href="#/review" class="btn big" id="back">‹ 뒤로 가기</a>
-              <button class="btn primary big" id="done" ${LIVE || s.confirmed ? '' : 'disabled'}>다음 페이지 ›</button>
+              ${LIVE ? '<a class="btn primary big" href="#/home">변환 작업으로</a>' : `<button class="btn primary big" id="done" ${s.confirmed ? '' : 'disabled'}>다음 페이지 ›</button>`}
             </div>
           </aside>
         </div>
@@ -124,6 +143,7 @@ Pages['/preview'] = {
         loadCourse()
         if (!s.course) return
       }
+      bindStudioMedia(s.course)
     }
     document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { s.tab = b.dataset.tab; s.editing = false; render() }))
     document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => { s.scene = Number(b.dataset.scene); s.editing = false; render() }))
@@ -134,10 +154,99 @@ Pages['/preview'] = {
     document.querySelectorAll('[data-edit]').forEach((a) => (a.onclick = () => { editState.tab = a.dataset.edit; editState.sel = 0 }))
     const cv = document.getElementById('confirmVal')
     if (cv) cv.onclick = () => { s.confirmed = true; render() } // 누른 사람·일시를 남긴다
-    document.getElementById('done').onclick = () => go('/download')
+    const done = document.getElementById('done')
+    if (done) done.onclick = () => go('/download')
+    const publish = document.getElementById('publish')
+    if (publish) {
+      document.getElementById('publish-check').onchange = event => { publish.disabled = !event.target.checked }
+      publish.onclick = async () => {
+        publish.disabled = true
+        try {
+          await Api.publish(s.course.id)
+          await loadCourse()
+        } catch (err) {
+          s.error = err.message
+          render()
+        }
+      }
+    }
   },
 }
 
+function bindStudioMedia(course) {
+  const panel = document.getElementById('studio-media')
+  if (!panel) return
+  const form = panel.querySelector('form')
+  const box = panel.querySelector('[data-media-steps]')
+  const generate = panel.querySelector('[data-media-render]')
+  const status = panel.querySelector('[role=status]')
+  const collection = form.elements.collection
+  collection.oninput = () => {
+    box.replaceChildren()
+    generate.hidden = true
+    status.textContent = ''
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    const name = collection.value.trim()
+    if (!name) {
+      status.textContent = '작업실 프로젝트 이름을 입력해 주세요.'
+      return
+    }
+    try {
+      const [assets, manual] = await Promise.all([
+        Api.call('/studio-assets?collection=' + encodeURIComponent(name)), Api.manual(course.manual),
+      ])
+      if (collection.value.trim() !== name) return
+      box.replaceChildren(...manual.outline.map((step, index) => {
+        const row = document.createElement('div')
+        const label = document.createElement('label')
+        const checkbox = document.createElement('input')
+        checkbox.type = 'checkbox'
+        checkbox.value = index + 1
+        label.append(checkbox, ` ${index + 1}. ${step.title} · ${step.locator}`)
+        row.append(label)
+        for (const [kind, title, empty] of [['image', '장면 이미지', '이미지 없이'], ['voice', '장면 음성', '자동 합성']]) {
+          if (kind === 'image' && step.image) continue
+          const select = document.createElement('select')
+          select.name = kind
+          select.setAttribute('aria-label', title)
+          select.add(new Option(empty, ''))
+          for (const asset of assets.filter(asset => asset.locator === step.locator && asset.kind === kind)) {
+            select.add(new Option(`${asset.origin} · ${asset.id.slice(0, 8)}`, asset.id))
+          }
+          row.append(select)
+        }
+        return row
+      }))
+      status.textContent = assets.length ? '' : '이 프로젝트에 등록된 작업실 자료가 없습니다.'
+      generate.hidden = false
+    } catch (error) {
+      status.textContent = error.message
+    }
+  }
+  generate.onclick = async () => {
+    const chosen = [...box.querySelectorAll('input:checked')]
+    if (!chosen.length || chosen.length > 32) {
+      status.textContent = '1~32개 작업 단계를 선택해 주세요.'
+      return
+    }
+    generate.disabled = true
+    try {
+      await Api.generate(course.manual, {
+        base: course.id, kind: 'video', steps: chosen.map(input => Number(input.value)),
+        media: { collection: collection.value.trim(), confirmed: true, choices: chosen.map(input => ({
+          image: input.closest('div').querySelector('[name=image]')?.value || null,
+          voice: input.closest('div').querySelector('[name=voice]').value || null,
+        })) },
+      })
+      await loadCourse()
+    } catch (error) {
+      status.textContent = error.message
+      generate.disabled = false
+    }
+  }
+}
 // 서버에서 이 매뉴얼의 최신 강좌를 불러온다. 만드는 중이면 3초 뒤 다시.
 let previewTimer = null
 async function loadCourse() {

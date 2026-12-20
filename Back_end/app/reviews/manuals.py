@@ -1,7 +1,10 @@
 import re
 import time
 
+from Back_end.app.agents.review import MANUAL_REVIEW_PREFIX
+from Back_end.app.documents.analyze import form_steps
 from Back_end.app.documents.extract import InputError
+from Back_end.app.documents.analysis_files import approved_analysis_path, approved_payload, save_analysis
 from database.db.training import dump
 
 MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·./* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
@@ -27,6 +30,7 @@ def ground(steps, sections, assets):
     sources = {part['locator']: normalize(part['text']) for part in sections}
     names = {asset['name'] for asset in assets}
     by_step = {}
+    form_torques = None
     for step in steps:
         quote = normalize(step.quote)
         if quote not in sources.get(step.locator, ''):
@@ -35,15 +39,22 @@ def ground(steps, sections, assets):
             raise InputError('해당 지침서에 등록된 사진을 선택해 주세요.')
         if step.image and not step.image.endswith('.png'):
             raise InputError('사진 형식이 올바르지 않습니다.')
-        # Technical fields keep their wording and unit exactly as the source.
+        # Normalize equivalent torque units for comparison while preserving the saved text.
         compared = same_units(quote)
         for field in ('part', 'tool', 'spec', 'condition', 'direction', 'caution'):
             value = normalize(getattr(step, field))
             if value and value not in quote and same_units(value) not in compared:
                 raise InputError(f'{step.title}: {field} 항목에 원문 근거가 없습니다.')
-        stated = re.findall(MEASURE, same_units(normalize(step.title + ' ' + step.detail)))
-        supported = set(re.findall(MEASURE, compared))
-        if any(value.strip() not in {match.strip() for match in supported} for value in stated):
+        stated = {match.strip() for match in re.findall(MEASURE, same_units(normalize(step.title + ' ' + step.detail)))}
+        supported = {match.strip() for match in re.findall(MEASURE, compared)}
+        if any(value.endswith('N·m') and value not in supported for value in stated):
+            if form_torques is None:
+                form_torques = {form.locator: (normalize(form.quote), f'{form.torque} {form.unit}')
+                                for form in form_steps(sections).values() if form.unit == 'N·m'}
+            original, reading = form_torques.get(step.locator, ('', ''))
+            if quote == original:
+                supported.add(reading)
+        if stated - supported:
             raise InputError(f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
         if NEGATION.search(quote) and not NEGATION.search(step.detail + ' ' + step.caution):
             step.issues.append('원문의 금지·부정 표현을 확인하세요.')
@@ -62,22 +73,27 @@ def ground(steps, sections, assets):
     return [step.model_dump(mode='json') for step in steps]
 
 
-def review(repo, manual, body):
+def review(repo, files, manual, body):
     if manual['status'] == 'unreadable':
         raise InputError('읽을 수 있는 지침서를 다시 등록해 주세요.')
+    if body.approve and any(issue.startswith(MANUAL_REVIEW_PREFIX)
+                            for step in manual['outline'] for issue in step['issues']):
+        raise InputError('AI 검수 항목을 원문과 대조하고 확인을 저장한 뒤 승인해 주세요.')
     steps = ground(body.steps, manual['sections'], manual['assets'])
     if body.approve and any(step['issues'] for step in steps):
         raise InputError('확인 필요 항목을 해결한 뒤 승인할 수 있습니다.')
     if body.approve and sum(step['ordered'] for step in steps) < 2:
         raise InputError('순서가 확인된 단계를 2개 이상 지정해 주세요.')
     status = 'approved' if body.approve else 'needs_review' if any(s['issues'] for s in steps) else 'draft'
+    reviewed = time.time() if body.approve else None
+    revision = body.revision + 1
     with repo.connect(write=True) as db:
         newer = db.execute("SELECT id FROM manuals WHERE family=? AND created>? AND status='approved'",
                            (manual['family'], manual['created'])).fetchone()
         if newer:
             raise InputError('이미 승인된 후속 개정본이 있습니다.')
         changed = db.execute('UPDATE manuals SET outline=?, status=?, error=?, revision=revision+1, reviewed=? WHERE id=? AND revision=?',
-                             (dump(steps), status, '', time.time() if body.approve else None, manual['id'], body.revision))
+                             (dump(steps), status, '', reviewed, manual['id'], body.revision))
         if changed.rowcount != 1:
             raise InputError('다른 변경이 저장됐습니다. 화면을 새로고침해 주세요.')
         db.execute("UPDATE courses SET status='stale' WHERE manual=? AND status IN ('review','published','generating')", (manual['id'],))
@@ -86,7 +102,7 @@ def review(repo, manual, body):
             (manual['id'],))
         if body.approve:
             db.execute('INSERT INTO approved_snapshots VALUES (?,?,?,?)',
-                       (manual['id'], body.revision + 1, dump(steps), time.time()))
+                       (manual['id'], revision, dump(steps), reviewed))
             db.execute(
                 '''UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual IN
                    (SELECT id FROM manuals WHERE family=? AND created<?)''',
@@ -95,3 +111,5 @@ def review(repo, manual, body):
             db.execute("""UPDATE courses SET status='stale' WHERE status IN ('review','published','generating')
                           AND manual IN (SELECT id FROM manuals WHERE family=? AND created<?)""",
                        (manual['family'], manual['created']))
+            save_analysis(approved_analysis_path(files, manual['id'], revision),
+                          approved_payload(manual, revision, reviewed, steps))

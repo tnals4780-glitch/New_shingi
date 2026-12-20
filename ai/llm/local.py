@@ -1,5 +1,6 @@
 """Local-only chat and structured inference shared by WI-sync agents."""
 import asyncio
+import base64
 import json
 import math
 import re
@@ -68,10 +69,12 @@ class LocalModel:
         except httpx.HTTPError:
             raise LocalModelError("로컬 AI 서버 연결을 확인하세요.", code="connection") from None
 
-    def _request(self, system: str, user: str, schema: dict | None) -> str:
+    def _request(self, system: str, user: str, schema: dict | None, *, images=None) -> str:
         if not all(isinstance(text, str) and text.strip() for text in (system, user)):
             raise LocalModelError("빈 지시문이나 입력은 사용할 수 없습니다.", code="input")
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        if images:
+            messages[1]["images"] = [base64.b64encode(image).decode("ascii") for image in images]
         response = self._send("POST", self.endpoint, timeout=self.timeout, json=self._payload(messages, schema))
         try:
             text = self._content(response.json())
@@ -108,6 +111,23 @@ class OllamaClient(LocalModel):
     """Native Ollama chat using constrained JSON output for agent calls."""
 
     endpoint = "/api/chat"
+
+    def run_image(self, prompt: Path, data: Any, image: bytes, schema: type[Result]) -> Result:
+        try:
+            system = prompt.read_text(encoding="utf-8-sig")
+            user = json.dumps(data, ensure_ascii=False, allow_nan=False)
+            # Validate locally because this runner can fail with multimodal grammar constraints.
+            system += "\nReturn only a JSON object matching this schema: " + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+            raw = self._request(system, user, None, images=[image]).strip()
+            if raw.startswith("```") and raw.endswith("```"):
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I)
+            elif not raw.startswith("{") and "{" in raw and "}" in raw:
+                raw = raw[raw.index("{"):raw.rindex("}") + 1]
+            return schema.model_validate_json(raw, strict=True)
+        except LocalModelError:
+            raise
+        except (OSError, ValueError, TypeError):
+            raise LocalModelError("이미지 검수 결과 형식을 확인해 주세요.", code="schema") from None
 
     def check_model(self) -> None:
         """Check installation without loading the model into GPU memory."""
