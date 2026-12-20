@@ -7,14 +7,23 @@ from Back_end.app.documents.extract import InputError
 from Back_end.app.documents.analysis_files import approved_analysis_path, approved_payload, save_analysis
 from database.db.training import dump
 
-MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·.* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
+MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·./* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
 TORQUE = re.compile(r'(?i)(?:토크|torque)\s*[:：]?\s*\d')
-UNIT = re.compile(r'(?i)(?:n\s*[·⋅.*-]?\s*m|kgf\s*[·⋅.*-]?\s*(?:cm|m))\b')
+UNIT = re.compile(r'(?i)(?:n\s*[·⋅./*-]?\s*m|kgf\s*[·⋅.*-]?\s*(?:cm|m))\b')
 NEGATION = re.compile(r'금지|하지\s*마|하지\s*않|\b(?:not|never|no)\b', re.I)
 
 
 def normalize(value):
     return ' '.join(value.split())
+
+
+# 같은 토크 단위의 다른 표기(N/M, N.m, Nm)를 N·m 하나로 맞춰 비교한다.
+# 원문과 저장값은 바꾸지 않고, 근거 대조할 때만 쓴다.
+TORQUE_UNIT = re.compile(r'(?i)(\d)\s*N\s*[·⋅./*-]?\s*m(?![a-z])')
+
+
+def same_units(value):
+    return TORQUE_UNIT.sub(lambda m: m.group(1) + ' N·m', value)
 
 
 def ground(steps, sections, assets):
@@ -30,13 +39,14 @@ def ground(steps, sections, assets):
             raise InputError('해당 지침서에 등록된 사진을 선택해 주세요.')
         if step.image and not step.image.endswith('.png'):
             raise InputError('사진 형식이 올바르지 않습니다.')
-        # Technical fields keep their wording and unit exactly as the source.
+        # Normalize equivalent torque units for comparison while preserving the saved text.
+        compared = same_units(quote)
         for field in ('part', 'tool', 'spec', 'condition', 'direction', 'caution'):
             value = normalize(getattr(step, field))
-            if value and value not in quote:
+            if value and value not in quote and same_units(value) not in compared:
                 raise InputError(f'{step.title}: {field} 항목에 원문 근거가 없습니다.')
-        stated = re.findall(MEASURE, normalize(step.title + ' ' + step.detail))
-        supported = {match.strip() for match in re.findall(MEASURE, quote)}
+        stated = {match.strip() for match in re.findall(MEASURE, same_units(normalize(step.title + ' ' + step.detail)))}
+        supported = {match.strip() for match in re.findall(MEASURE, compared)}
         if any(value.endswith('N·m') and value not in supported for value in stated):
             if form_torques is None:
                 form_torques = {form.locator: (normalize(form.quote), f'{form.torque} {form.unit}')
@@ -44,7 +54,7 @@ def ground(steps, sections, assets):
             original, reading = form_torques.get(step.locator, ('', ''))
             if quote == original:
                 supported.add(reading)
-        if any(value not in supported for value in stated):
+        if stated - supported:
             raise InputError(f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
         if NEGATION.search(quote) and not NEGATION.search(step.detail + ' ' + step.caution):
             step.issues.append('원문의 금지·부정 표현을 확인하세요.')

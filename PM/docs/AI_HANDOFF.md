@@ -4,7 +4,7 @@
 
 ## 12단계 교육 영상 · 2026-12-16
 
-[설치](../../scripts/README.md) 후 [작업실과 대시보드 사용법](../../Back_end/README.md)에 따라 검증합니다. [영상 자료 확인](../../Back_end/app/agents/video/resources.py), [렌더러](../../Back_end/app/agents/video/render.py), [통합 테스트](../../tests/integration/test_video_export.py)를 확인하세요. Windows에서 등록 음성과 자동 내레이션이 섞인 두 장면을 실제 MP4로 생성하고 브라우저에서 재생했습니다. 승인된 지침서의 자료 선택과 영상 생성도 임시 DB로 확인했습니다.
+[설치](../../scripts/README.md) 후 [작업실과 웹 서버 사용법](../../Back_end/README.md)에 따라 검증합니다. [영상 자료 확인](../../Back_end/app/agents/video/resources.py), [렌더러](../../Back_end/app/agents/video/render.py), [통합 테스트](../../tests/integration/test_video_export.py)를 확인하세요. Windows에서 등록 음성과 자동 내레이션이 섞인 두 장면을 실제 MP4로 생성하고 브라우저에서 재생했습니다. 승인된 지침서의 자료 선택과 영상 생성도 임시 DB로 확인했습니다.
 
 다음은 13단계입니다. 실제 배포 PC별로 설치부터 검수까지 반복 측정하고, 긴 강좌의 처리 시간과 GPU 대기, 실패 복구, 권한 및 원문 대조를 확인합니다. 영상 검증 범위에는 배경음 자동 혼합과 단어별 자막 동기화가 포함되지 않습니다.
 
@@ -41,7 +41,7 @@ PDF 작업을 재개할 때는 공정표 품명 순서 복원부터 진행합니
 |---|---|
 | PDF 분석 | `50eedab`에 분석 API, 공정표 추출, 중복 추론 제거 구현 |
 | 기준 코드 | New_shingi 공유 브랜치 ai |
-| 대시보드 | 공통 분석기 연결, 12단계씩 표시, 전체 단계 저장과 Windows 실행 스크립트 |
+| 웹 서버(8765) | 공통 분석기 연결, 전체 단계 저장과 Windows 실행 스크립트. 2026-12-16 화면은 대시보드에서 웹 시제품(`Front_end/pages/prototype/`)으로 바뀜 |
 
 처음 받는 팀원은 Windows PowerShell에서 아래 명령을 실행합니다. 이미 작업 중인 저장소가 있으면 복제는 생략하고 해당 저장소 루트에서 상태부터 확인합니다.
 
@@ -77,13 +77,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
 
 [상태 확인](http://127.0.0.1:8000/api/llm/health)에서 `ready` 확인 후 [Swagger](http://127.0.0.1:8000/docs)에서 `POST /api/llm/analyze`를 선택합니다. `Try it out`을 누르고 `file`에 텍스트 PDF, `process`에 공정명, `version`에 개정 번호를 입력한 뒤 `Execute`를 누릅니다. 최대 300쪽, 16 MiB입니다. 분석 중 다른 생성 요청은 429가 될 수 있습니다.
 
-**대시보드 연동 확인**은 스크립트가 있는 경우 Ollama를 켠 상태에서 별도 터미널로 실행합니다. 독립 API 서버는 필요 없습니다.
+**웹 화면 연동 확인**은 스크립트가 있는 경우 Ollama를 켠 상태에서 별도 터미널로 실행합니다. 독립 API 서버는 필요 없습니다. cmd에서는 `Back_end\run_backend.bat`으로도 실행할 수 있습니다.
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboard.ps1
 ~~~
 
-[대시보드](http://127.0.0.1:8765) 최초 실행 시 로컬 관리자 암호를 12자 이상으로 설정합니다. 대시보드는 저장 기능이 있으므로 가상 자료로 먼저 확인합니다. 승인·게시 전 담당자 검수가 필요합니다.
+[웹 화면](http://127.0.0.1:8765) 최초 실행 시 로컬 관리자 암호를 12자 이상으로 설정합니다. 서버 상태는 `/api/health`로 확인합니다. 웹 서버는 저장 기능이 있으므로 가상 자료로 먼저 확인합니다. 승인·게시 전 담당자 검수가 필요합니다.
 
 ## 3. 어디를 수정할지
 
@@ -91,9 +91,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboar
 |---|---|
 | [extract.py](../../Back_end/app/documents/extract.py) | `read_pdf`에서 본문과 표를 추출합니다. 품명 오류를 조사할 첫 위치입니다. |
 | [forms.py](../../Back_end/app/documents/forms.py) | `parse_form`이 11행 공정표 구조와 페이지 본문 일치를 확인합니다. 문자별 개수 비교만으로는 글자 순서 오류를 잡을 수 없습니다. |
-| [analyze.py](../../Back_end/app/documents/analyze.py) | 정형표 직접 처리, 일반 본문 분할, 요청 내 중복 추론 제거, 원문 행 대조를 담당합니다. 대시보드 연동 변경에서는 `analyze_sections`를 공용으로 사용합니다. |
+| [analyze.py](../../Back_end/app/documents/analyze.py) | 정형표 직접 처리, 일반 본문 분할, 요청 내 중복 추론 제거, 원문 행 대조를 담당합니다. 웹 서버 업로드에서도 `analyze_sections`를 공용으로 사용합니다. |
 | [evidence.py](../../Back_end/app/documents/evidence.py) · [프롬프트](../../ai/prompts/pdf_steps.md) | 기술 항목 근거, 토크 단위·범위 검증과 작업 후보 선택을 담당합니다. |
-| [API 라우터](../../Back_end/app/routers/llm.py) · [관리 화면 업로드](../../Back_end/app/documents/manuals.py) · [검토 화면](../../Front_end/pages/prototype/screens/review.js) | 분석 응답과 관리 화면의 저장·표시가 달라지는 지점을 확인합니다. |
+| [API 라우터](../../Back_end/app/routers/llm.py) · [웹 서버 업로드](../../Back_end/app/documents/manuals.py) · [검토 화면](../../Front_end/pages/prototype/screens/review.js) | 분석 응답과 웹 화면 저장·표시가 달라지는 지점을 확인합니다. |
 
 ## 5. 다음 작업과 완료 조건
 
