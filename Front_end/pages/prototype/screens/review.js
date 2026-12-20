@@ -16,22 +16,23 @@ function reviewItems() {
   const list = []
   doc.outline.forEach((step, stepIndex) => {
     step.issues.forEach((issue) => {
+      const automatic = issue.startsWith('AI 검수: ')
       const page = (step.locator.match(/(\d+)쪽/) || [])[1]
       // 토크 문제는 규격 칸이 아니라 정리 내용의 "토크 …" 줄에서 값을 고른다 (공정표 단계)
       const torque = /토크/.test(issue) && (step.detail || '').match(/^토크\s+(.+)$/m)
-      const field = step.spec ? 'spec' : 'detail'
+      const field = !automatic && step.spec ? 'spec' : 'detail'
       let candidates, apply
       if (torque) {
         candidates = [[torque[1].trim(), '원문 표 토크 칸 그대로']]
-        apply = (st, v) => { st.detail = st.detail.replace(/^토크\s+.+$/m, '토크 ' + v) }
+        apply = (st, v) => { st.detail = st.detail.replace(/^토크\s+.+$/m, () => '토크 ' + v) }
       } else {
         candidates = [[step[field], field === 'spec' ? '정리한 규격' : '정리한 내용']]
-        if (field === 'detail' && step.quote !== step.detail) candidates.push([step.quote, '원문 문장'])
+        if (field === 'detail' && step.quote !== step.detail && step.quote.length <= 1600) candidates.push([step.quote, '원문 문장'])
         apply = (st, v) => { st[field] = v }
       }
       list.push({
         type: issueType(issue), title: `${stepIndex + 1}단계 · ${step.title}`, page, locator: step.locator,
-        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply,
+        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply, automatic,
       })
     })
   })
@@ -98,7 +99,7 @@ Pages['/review'] = {
             <h2>${esc(item.title)}</h2>
             <div class="notice orange">${LIVE ? esc(item.problem) : `${item.problem}<br><b>${item.diff}</b>`}</div>
             ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
-            <strong class="small">교육에 쓸 값을 눌러 주세요</strong>
+            <strong class="small">${item.automatic ? '원문과 비교한 뒤 기존 내용을 유지하거나 수정하세요' : '교육에 쓸 값을 눌러 주세요'}</strong>
             ${item.candidates.map(([v, from]) => `
               <button class="choice ${s.choice === v ? 'sel' : ''}" data-v="${esc(v)}">
                 <span class="choice-value">${esc(v) || '(비어 있음)'}</span><span class="muted small">${from}</span>
@@ -109,7 +110,7 @@ Pages['/review'] = {
               ${LIVE ? '<div class="muted small">보류는 아직 서버에 저장되지 않아 이 화면에서만 표시돼요.</div>' : /토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
               <button class="btn" id="holdOk" disabled>보류하기</button></div>` : ''}
             <div class="grow"></div>
-            <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
+            <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : item.automatic ? '원문 대조 확인 저장' : '확인하고 다음 항목'}</button>
           </section>
         </div>
       </main>`
@@ -217,7 +218,6 @@ function friendlyError(message) {
   const names = { spec: '규격', part: '부품', tool: '공구', condition: '적용 조건', direction: '방향', caution: '주의사항' }
   return String(message).replace(/\b(spec|part|tool|condition|direction|caution) 항목/g, (_, k) => `${names[k]} 칸`)
 }
-
 // ---- 서버 연결용 보조 화면 ----
 function loadingReview() {
   return `${header()}<main class="page">${steps(1)}<h1>내용 확인</h1><p class="sub" id="reviewMsg">매뉴얼을 불러오는 중…</p></main>`
@@ -238,12 +238,15 @@ function emptyReview() {
       ${steps(1)}
       <h1>내용 확인</h1>
       <p class="sub">${esc(doc.process)} · ${esc(doc.version)} · 작업 단계 ${doc.outline.length}개</p>
-      <div class="notice green">확인이 필요한 항목이 없어요. 정리된 단계를 승인하면 교육 영상·미니게임·퀴즈를 만들어요.</div>
-      <ol class="preview-list">${doc.outline.map((st) => `<li>${esc(st.title)} <span class="muted small">${esc(st.locator)}</span></li>`).join('')}</ol>
+      ${doc.error ? `<div class="notice orange">${esc(doc.error)}</div>` : ''}
+      ${doc.mode === 'demo' ? '<p class="muted">시연 모드입니다. AI 자동 대조 없이 담당자가 원문을 확인합니다.</p>' : ''}
+      <div class="notice green">원문과 작업 단계를 대조한 뒤 승인하세요. 승인하면 검수 결과를 JSON으로 저장하고 콘텐츠 생성을 시작합니다.</div>
+      <ol class="preview-list">${doc.outline.map((st) => `<li><strong>${esc(st.title)}</strong> <span class="muted small">${esc(st.locator)}</span><p>${esc(st.quote)}</p></li>`).join('')}</ol>
+      ${doc.analysis_available ? `<a class="link" href="${Api.analysis(doc.id)}">승인본 JSON 다운로드</a>` : ''}
       ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
       <div class="bottom-btns">
         <a href="#/edit" class="btn big">전체 내용 보기·수정</a>
-        <button class="btn primary big" id="approve" ${s.busy ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
+        <button class="btn primary big" id="approve" ${s.busy || !doc.outline.length ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
       </div>
     </main>`
 }

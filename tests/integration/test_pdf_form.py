@@ -4,17 +4,20 @@ from unittest.mock import Mock, patch
 import pymupdf as pdf
 
 from Back_end.app.documents.analyze import Candidates, analyze_pdf
-from Back_end.app.documents.extract import read_pdf
+from Back_end.app.documents.extract import InputError, read_pdf
+from Back_end.app.documents.manuals import dashboard_step
+from Back_end.app.reviews.manuals import ground
 
 
-def form_pdf(extra_text="", *, title="카드 포장", part="카드", spec="A5", torque="8 Nm", note="", tool="자"):
+def form_pdf(extra_text="", *, title="카드 포장", part="카드", spec="A5", torque="8 Nm", note="", tool="자",
+             fastener="클립"):
     rows = [
         ["공정명", title],
         ["사용자재", "품명", "규격", "수량", "보조자재", "작업위치(사진)"],
         ["A", part, spec, "1EA", "B"],
         [],
         ["체결자재"],
-        ["클립", "2EA"],
+        [fastener, "2EA"],
         [],
         [],
         ["Bolt Torque", "Cycle Time", "Tool", "", "Note", ""],
@@ -90,19 +93,27 @@ class PdfFormTests(unittest.TestCase):
         analyze_pdf(form_pdf(tool="", note="내용 확인"), client)
         client.run.assert_called()
 
-    def test_unverified_unit_keeps_raw_cell_and_note(self):
+    def test_slash_unit_normalizes_but_keeps_original_cell_and_note(self):
         client = Mock()
-        _, steps, _ = analyze_pdf(form_pdf(torque="8.5 N/M", note="표면 확인"), client)
+        sections, steps, _ = analyze_pdf(form_pdf(torque="8.5 N/M", note="표면 확인"), client)
         client.run.assert_not_called()
         step, = steps
-        self.assertEqual((step.torque, step.unit), ("8.5", None))
+        self.assertEqual((step.torque, step.unit), ("8.5", "N·m"))
         self.assertEqual(step.form.torque_text, "8.5 N/M")
         self.assertEqual(step.form.notes, ["표면 확인"])
-        self.assertTrue(any("단위" in issue for issue in step.issues))
+        self.assertFalse(any("단위" in issue for issue in step.issues))
         self.assertTrue(any("비고" in issue for issue in step.issues))
+        draft = dashboard_step(step)
+        self.assertIn("토크 8.5 N·m", draft.detail)
+        self.assertIn("8.5 N/M", draft.quote)
+        ground([draft], sections, [])
+        with self.assertRaises(InputError):
+            ground([draft.model_copy(update={"detail": "토크 9.5 N·m"})], sections, [])
 
     def test_multiple_readings_or_qualifications_are_not_single_values(self):
-        for cell, note in [("8 Nm, 9 Nm", ""), ("8 Nm", "토크 9 Nm"), ("8 Nm 이하", "")]:
+        for cell, note in [
+            ("8 N/M, 9 N/M", ""), ("8 N/M", "9 N/M"), ("8 Nm 이하", ""),
+        ]:
             with self.subTest(cell=cell, note=note):
                 client = Mock()
                 _, steps, _ = analyze_pdf(form_pdf(torque=cell, note=note), client)
@@ -110,6 +121,17 @@ class PdfFormTests(unittest.TestCase):
                 step, = steps
                 self.assertEqual((step.torque, step.unit), (None, None))
                 self.assertTrue(any("토크" in issue for issue in step.issues))
+
+    def test_torque_conflicts_compare_the_same_fastener_configuration(self):
+        with pdf.open() as document:
+            for fastener, torque in (("M6 볼트", "8 N/M"), ("M8 볼트", "12 N/M"), ("M6 볼트", "9 N/M")):
+                with pdf.open(stream=form_pdf(torque=torque, fastener=fastener), filetype="pdf") as form:
+                    document.insert_pdf(form)
+            _, steps, _ = analyze_pdf(document.tobytes(), Mock())
+        self.assertEqual(
+            [any("토크 표기가 다릅니다" in issue for issue in step.issues) for step in steps],
+            [True, False, True],
+        )
 
     def test_mixed_document_preserves_page_order_and_source(self):
         client = Mock()

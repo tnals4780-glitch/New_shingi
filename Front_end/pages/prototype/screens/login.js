@@ -14,7 +14,7 @@ Pages['/login'] = {
           <button class="btn primary big" id="submit" disabled>로그인</button>
           <div class="center small login-links"><a href="#/pwfind">비밀번호 찾기</a> · 처음이신가요? <a href="#/signup"><b>회원가입</b></a></div>
           <p class="hint">${LIVE
-            ? '서버 계정으로 로그인해요. 지금 서버는 아이디만 받아서, 이메일 로그인은 백엔드가 바뀌면 맞출게요.'
+            ? '기존 WI-Sync 계정의 아이디와 비밀번호를 입력하세요.'
             : '시제품: 아무 이메일·비밀번호나 넣으면 들어가요. 비밀번호 x는 실패 예시, xxxxx는 5회 실패 잠금 예시.'}</p>
         </form>
       </main>`
@@ -35,9 +35,7 @@ Pages['/login'] = {
         submit.disabled = true
         try {
           const me = await Api.login(email.value.trim(), pw.value)
-          Store.company = { name: '', manager: me.username, role: me.role }
-          const back = sessionStorage.getItem('after-login'); sessionStorage.removeItem('after-login')
-          go(back || '/home')
+          enterTeamHome(me)
         } catch (err) {
           document.getElementById('error').textContent = err.message
           submit.disabled = false
@@ -57,4 +55,15 @@ Pages['/login'] = {
       go(back || '/home') // 로그인 전에 열려던 화면이 있으면 그리로 돌아간다
     }
   },
+}
+
+function enterTeamHome(me) {
+  Store.company = { name: '', manager: me.username, role: me.role }
+  const back = sessionStorage.getItem('after-login')
+  sessionStorage.removeItem('after-login')
+  if (me.role !== 'admin' || new URLSearchParams(location.search).get('next') === 'training') {
+    location.replace('/training')
+  } else {
+    go(back || '/home')
+  }
 }

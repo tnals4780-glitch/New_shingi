@@ -18,11 +18,11 @@ Pages['/home'] = {
         <div class="title-row">
           <div>
             <h1>변환 작업</h1>
-            <p class="sub">작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.</p>
+            <p class="sub">${LIVE ? '작업지침서를 올리고 검수해 교육 영상·미니게임·퀴즈를 만드세요.' : '작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.'}</p>
           </div>
           <a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>
         </div>
-        ${noStoreBanner()}
+        ${LIVE ? '' : noStoreBanner()}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
@@ -36,7 +36,7 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        <p class="muted small">받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}</p>
+        ${LIVE ? '' : '<p class="muted small">받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>'}
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
