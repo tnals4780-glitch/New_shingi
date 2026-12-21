@@ -1,7 +1,6 @@
 """Run the team UI flow against a loopback server backed by a disposable DB."""
 import os
 import re
-import secrets
 from urllib.parse import urlparse
 
 import pymupdf
@@ -10,7 +9,6 @@ from playwright.sync_api import expect, sync_playwright
 port = int(os.getenv('WISYNC_BROWSER_TEST_PORT', '8765'))
 BASE = f'http://127.0.0.1:{port}'
 password = os.environ['WISYNC_ADMIN_PASSWORD']
-learner = 'smoke-' + secrets.token_hex(4)
 
 with pymupdf.open() as pdf:
     page = pdf.new_page()
@@ -56,20 +54,20 @@ with sync_playwright() as playwright:
     expect(page.locator('#error')).to_contain_text('확인해 주세요')
     page.get_by_label('비밀번호').fill(password)
     page.get_by_role('button',name='로그인',exact=True).click()
-    page.get_by_role('link', name='계정 관리').click()
-    page.get_by_label('아이디').fill(learner)
-    page.get_by_label('임시 암호').fill(password)
-    page.get_by_role('button', name='계정 추가').click()
-    expect(page.get_by_role('status')).to_contain_text(learner)
-    page.get_by_role('link', name='변환 작업').click()
+    expect(page.get_by_role('link', name='계정 관리')).to_have_count(0)
+    expect(page.get_by_role('link', name='교육 강좌')).to_have_count(0)
     page.get_by_role('link',name='+ 새 매뉴얼 변환').click()
     page.locator('#file').set_input_files({'name': 'invalid.pdf', 'mimeType': 'application/pdf', 'buffer': b'not a PDF'})
+    page.get_by_label('매뉴얼 이름').fill('스모크 매뉴얼')
+    page.locator('#approve').check()
     page.get_by_label('판', exact=True).fill('1')
     page.get_by_label('개정일').fill('2026-12-16')
     page.get_by_role('button', name='업로드하고 정리 시작').click()
     expect(page.locator('#error')).not_to_be_empty()
 
     page.locator('#file').set_input_files(dict(name='demo.pdf',mimeType='application/pdf',buffer=raw))
+    page.get_by_label('매뉴얼 이름').fill('스모크 매뉴얼')
+    page.locator('#approve').check()
     page.get_by_label('판',exact=True).fill('A')
     page.get_by_label('개정일').fill('2026-12-17')
     page.get_by_role('button',name='업로드하고 정리 시작').click()
@@ -99,12 +97,13 @@ with sync_playwright() as playwright:
     expect(page.locator('.game-card').first).to_be_visible()
     page.get_by_role('link', name='퀴즈', exact=True).click()
     expect(page.locator('[data-choice]').first).to_be_visible()
-    page.get_by_role('link', name='학습 기록').click()
-    expect(page.get_by_role('heading', name='학습 기록')).to_be_visible()
+    page.get_by_role('link', name='미리보기로 돌아가기').click()
     page.get_by_role('link', name='변환 작업', exact=True).click()
     expect(page.get_by_text('확인 완료').first).to_be_visible()
     page.get_by_role('link', name='+ 새 매뉴얼 변환').click()
     page.locator('#file').set_input_files({'name': 'synthetic.pdf', 'mimeType': 'application/pdf', 'buffer': synthetic_pdf()})
+    page.get_by_label('매뉴얼 이름').fill('스모크 매뉴얼')
+    page.locator('#approve').check()
     page.get_by_label('판', exact=True).fill('1')
     page.get_by_label('개정일').fill('2026-12-16')
     page.get_by_label('매뉴얼 이름').fill('합성 판넬 작업')
@@ -127,34 +126,11 @@ with sync_playwright() as playwright:
 
     page.get_by_role('link', name='변환 작업', exact=True).click()
     expect(page.get_by_text('확인 완료').first).to_be_visible()
-    page.get_by_role('link', name='로그아웃').click()
-    page.get_by_label('아이디').fill(learner)
-    page.get_by_label('비밀번호').fill(password)
-    page.get_by_role('button', name='로그인', exact=True).click()
-    page.get_by_role('link', name='강좌 열기').first.click()
-    page.get_by_role('link', name='미니게임', exact=True).click()
-    expect(page.locator('.game-card').first).to_be_visible()
-    for card in page.locator('.game-card').all():
-        card.click()
-    page.get_by_role('button', name='순서 확인').click()
-    expect(page.get_by_role('heading', name='미니게임 점수', exact=False)).to_be_visible()
-    page.get_by_role('link', name='퀴즈', exact=True).click()
-    expect(page.locator('[data-choice]').first).to_be_visible()
-    while True:
-        page.locator('[data-choice]').first.click()
-        next_question = page.get_by_role('button', name='다음 문제')
-        if not next_question.count():
-            break
-        next_question.click()
-    page.get_by_role('button', name='퀴즈 채점').click()
-    expect(page.get_by_role('heading', name='퀴즈 점수', exact=False)).to_be_visible()
-    page.get_by_role('link', name='학습 기록').click()
-    expect(page.locator('#learning-results details')).to_have_count(2)
     page.set_viewport_size({'width': 390, 'height': 840})
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     page.get_by_role('link', name='로그아웃').click()
     expect(page.get_by_role('button', name='로그인', exact=True)).to_be_visible()
     assert not external, external
     assert not errors, errors
-    print('PASS: team admin login / PDF upload / review edit / approved JSON / MP4 / quiz / publish')
+    print('PASS: admin login / PDF upload / review edit / approved JSON / MP4 / quiz / publish')
     browser.close()
