@@ -22,6 +22,6 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 3)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 5)
             self.assertEqual(upgraded.one('SELECT revision FROM approved_snapshots')['revision'], 2)
             self.assertEqual(upgraded.one('SELECT course,score FROM results'), {'course':'c','score':1})

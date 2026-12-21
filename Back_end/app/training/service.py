@@ -10,6 +10,7 @@ from database.db.training import dump
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
 from Back_end.schemas.training import GameContent, QuizContent, VideoContent
+from Back_end.app.messaging import mail
 
 LOGGER = logging.getLogger(__name__)
 KINDS = {'video': VideoContent, 'quiz': QuizContent, 'game': GameContent}
@@ -150,6 +151,9 @@ class Training:
         state = 'review' if any(item['status'] == 'ready' for item in body['items'].values()) else 'failed'
         self.repo.execute("UPDATE courses SET status=?, generated=? WHERE id=? AND status='generating'",
                           (state, time.time(), key))
+        if state == 'review':
+            mail.notify_admins(self.repo, self.files.parent, 'ready', f'[WI-Sync] 교육 자료를 다 만들었어요: {manual["process"]}',
+                               f'"{manual["process"]} · {manual["version"]}"의 영상·미니게임·퀴즈를 만들었어요. 미리보기에서 확인하고 게시해 주세요.')
 
     def request_publication(self, manual, requester):
         with self.repo.connect(write=True) as db:
