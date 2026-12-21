@@ -16,12 +16,11 @@ Pages['/signup'] = {
             <label>비밀번호 확인<input id="pw2" type="password" placeholder="한 번 더" autocomplete="new-password" /></label>
           </div>
           <label>이름<input id="name" placeholder="홍길동" autocomplete="name" /></label>
-          <label>휴대폰 번호 (선택)<input id="phone" type="tel" placeholder="010-0000-0000" autocomplete="tel" /></label>
           <div class="agree">
             <label class="check all"><input type="checkbox" id="agreeAll" /> 전체 동의</label>
             <label class="check"><input type="checkbox" class="ag" data-need="1" /> 서비스 이용약관 동의 (필수)</label>
-            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 개인정보 수집·이용 동의 (필수)</label>
-            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 올린 매뉴얼과 만든 자료는 서버에 최대 7일만 임시 보관하고 자동 삭제됨을 확인 (필수)</label>
+            <div class="check-row"><label class="check"><input type="checkbox" class="ag" data-need="1" /> 개인정보 수집·이용 동의 (필수)</label><a href="#/signup" class="small" id="privacy">개인정보 처리방침 보기</a></div>
+            <label class="check"><input type="checkbox" class="ag" data-need="1" /> 올린 매뉴얼과 만든 자료는 자동 삭제됨을 확인: 올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제 (필수)</label>
             <label class="check"><input type="checkbox" class="ag" /> 새 기능·이벤트 소식 받기 (선택)</label>
           </div>
           <div class="error" id="error"></div>
@@ -49,11 +48,13 @@ Pages['/signup'] = {
       if (boxes.some((b) => b.dataset.need && !b.checked)) return fail('필수 항목에 동의해 주세요.')
       if (LIVE) return fail('회원가입 API가 아직 없어요. 관리자가 만든 계정으로 로그인해 주세요.')
       // 이메일 인증: 메일의 링크를 눌러야 매뉴얼을 올릴 수 있다 (시제품: 안내만 보여 주고 "인증했어요"로 넘어감)
-      Store.company = { name: '', manager: $('name').value.trim(), email }
+      Store.company = { name: '', manager: $('name').value.trim(), email, verified: false }
       $('form').innerHTML = `<div class="login-title">인증 메일을 보냈어요</div>
         <p class="sub center"><b>${email}</b>로 보낸 메일의 링크를 누르면 가입이 끝나요. 링크는 24시간 동안 쓸 수 있어요.</p>
-        <a href="#/home" class="btn primary big">인증했어요 (시제품)</a>
+        <a href="#/home" class="btn primary big" id="verified">인증했어요 (시제품)</a>
+        <a href="#/home" class="btn big">인증 전에 둘러보기 (업로드는 잠겨요)</a>
         <div class="center small">메일이 안 왔나요? <a href="#/signup">다시 보내기</a></div>`
+      $('verified').onclick = () => { Store.company = { ...Store.company, verified: true } }
     }
   },
 }
