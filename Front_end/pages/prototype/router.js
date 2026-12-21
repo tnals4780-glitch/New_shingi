@@ -7,17 +7,10 @@ const PUBLIC_ROUTES = ['/', '/login', '/signup', '/pwfind', '/pwreset']
 
 function render() {
   const path = location.hash.replace('#', '') || '/'
-  if (window.trainingPackage && (!path.startsWith('/pkg') || !Pages[path] || !pkgLearner && path !== '/pkg/who')) return go('/pkg/who')
-  if (window.trainingPackage && path === '/pkg/done' && !pkgState.wrong) return go('/pkg')
-  if (LIVE && path === '/') return go(Store.company ? '/home' : '/login')
-  if (LIVE && path.startsWith('/pkg')) {
-    if (!Store.company) return go('/login')
-    if (Store.company.role === 'admin') return go('/home')
-    if (path !== '/pkg' && (!lesson || ['/pkg/pretest','/pkg/who'].includes(path) ||
-        (path === '/pkg/done' && !pkgState.wrong))) return go('/pkg')
+  if (window.trainingPackage) {
+    if (!path.startsWith('/pkg') || !Pages[path] || (!pkgLearner && path !== '/pkg/who')) return go('/pkg/who')
+    if (path === '/pkg/done' && !pkgState.wrong) return go('/pkg')
   }
-  if (LIVE && Store.company && Store.company.role !== 'admin' && !path.startsWith('/pkg') &&
-      !['/login','/me'].includes(path)) return go('/pkg')
   const page = Pages[path]
 
   if (!page) return go('/') // 없는 주소는 화면 목록으로
@@ -41,10 +34,22 @@ function go(path) {
 }
 
 window.addEventListener('hashchange', render)
-window.addEventListener('DOMContentLoaded', render)
-
-// "슬라이드로 보기" 버튼은 시연용(파일로 열 때)만. 서버에 연결된 화면에서는 내용을 가리지 않게 없앤다.
-window.addEventListener('DOMContentLoaded', () => {
-  const toggle = document.querySelector('.slide-toggle')
-  if (LIVE && toggle) toggle.remove()
+window.addEventListener('DOMContentLoaded', async () => {
+  if (LIVE) document.querySelector('.slide-toggle')?.remove()
+  if (LIVE && !location.hash.startsWith('#/pkg')) {
+    const requested = location.hash
+    try {
+      const me = await Api.session()
+      const permitted = requested === '#/me' || requested === '#/results' ||
+        (me.role === 'educator' && requested === '#/requests')
+      if (!requested || requested === '#/login' || (me.role !== 'admin' && !permitted)) {
+        enterTeamHome(me)
+      } else {
+        Store.company = { name: '', manager: me.username, role: me.role }
+      }
+    } catch {
+      Store.company = null
+    }
+  }
+  render()
 })

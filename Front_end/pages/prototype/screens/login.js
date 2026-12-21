@@ -35,13 +35,7 @@ Pages['/login'] = {
         submit.disabled = true
         try {
           const me = await Api.login(email.value.trim(), pw.value)
-          resetLesson()
-          reviewState = freshReview()
-          previewState = freshPreview()
-          Store.job = null
-          Store.company = { name: '', manager: me.username, role: me.role }
-          const back = sessionStorage.getItem('after-login'); sessionStorage.removeItem('after-login')
-          go(me.role === 'admin' ? (back || '/home') : '/pkg')
+          enterTeamHome(me)
         } catch (err) {
           document.getElementById('error').textContent = err.message
           submit.disabled = false
@@ -61,4 +55,15 @@ Pages['/login'] = {
       go(back || '/home') // 로그인 전에 열려던 화면이 있으면 그리로 돌아간다
     }
   },
+}
+
+function enterTeamHome(me) {
+  Store.company = { name: '', manager: me.username, role: me.role }
+  const back = sessionStorage.getItem('after-login')
+  sessionStorage.removeItem('after-login')
+  if (me.role !== 'admin' || new URLSearchParams(location.search).get('next') === 'training') {
+    location.replace('/training')
+  } else {
+    go(back || '/home')
+  }
 }
