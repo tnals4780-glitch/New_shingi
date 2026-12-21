@@ -29,18 +29,22 @@ const Api = {
   },
 
   login: (username, password) => Api.call('/login', { method: 'POST', data: { username, password } }),
+  session: () => Api.call('/session'),
   logout: () => Api.call('/logout', { method: 'POST' }).catch(() => {}),
   manuals: () => Api.call('/manuals'),
   manual: (id) => Api.call('/manuals/' + encodeURIComponent(id)),
   upload: (form) => Api.call('/manuals', { method: 'POST', data: form }),
   review: (id, steps, revision, approve = false) =>
     Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve } }),
-  generate: (id) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST' }),
-  publish: id => Api.call('/courses/' + encodeURIComponent(id) + '/publish', {method: 'POST'}),
-  packageUrl: id => '/api/courses/' + encodeURIComponent(id) + '/package',
+  generate: (id, data) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST', data }),
   courses: () => Api.call('/courses'),
   course: (id) => Api.call('/courses/' + encodeURIComponent(id)),
+  publish: (id) => Api.call('/courses/' + encodeURIComponent(id) + '/publish', { method: 'POST' }),
+  packageUrl: (id) => '/api/courses/' + encodeURIComponent(id) + '/package',
+  player: (id, kind) => `?course=${encodeURIComponent(id)}#/pkg/${kind}`,
+  analysis: (id) => `/api/manuals/${encodeURIComponent(id)}/analysis.json`,
   pageImage: (id, page) => `/api/manuals/${encodeURIComponent(id)}/pages/${page}`,
+  photo: (id, name) => `/api/manuals/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}`,
   videoUrl: (id) => `/api/courses/${encodeURIComponent(id)}/video`,
 }
 
@@ -66,7 +70,6 @@ function mockBanner(what) {
   return LIVE ? `<div class="notice orange small">이 화면은 아직 서버와 연결되지 않았어요. ${what} API가 생기면 연결할 예정이라 지금은 예시 데이터예요.</div>` : ''
 }
 
-// 화면 문자열에 사용자 입력을 넣을 때 HTML로 해석되지 않게 바꾼다
 // 날짜(초 단위) → 2026.12.16
 function ymd(seconds) {
   if (!seconds) return ''
