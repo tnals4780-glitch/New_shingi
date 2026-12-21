@@ -29,15 +29,15 @@ DEFAULT_DETAIL = {404: '요청한 자료를 찾을 수 없습니다.', 405: '지
 def create_app():
     @asynccontextmanager
     async def lifespan(app):
-        password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
-        if len(password) < 12:
-            raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
         directory = Path(os.getenv('WISYNC_DATA_DIR', 'data/private/wisync')).resolve()
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         assets = directory / 'media'
         assets.mkdir(exist_ok=True, mode=0o700)
         repo = Repository(directory / 'training.sqlite')
         if not repo.one("SELECT username FROM users WHERE username='admin'"):
+            password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
+            if len(password) < 12:
+                raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
             repo.execute('INSERT INTO users VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
@@ -46,6 +46,8 @@ def create_app():
         vision_name = os.getenv('WISYNC_VISION_MODEL', '').strip()
         vision = OllamaClient(int(os.getenv('WISYNC_VISION_PORT', '11435')), vision_name) if vision_name else None
         renderer = settings()
+        if os.getenv('WISYNC_ENABLE_VOICE') != '1':
+            renderer = (renderer[0], '', '', *renderer[3:])
         if bool(renderer[1]) != bool(renderer[2]):
             raise RuntimeError('로컬 TTS 실행 파일과 음성 모델을 함께 설정해 주세요.')
         if renderer[2]:

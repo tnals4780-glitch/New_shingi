@@ -40,11 +40,6 @@ a:hover { color: var(--link-hover); text-decoration: underline; }
 .topbar .logo:hover { text-decoration: none; color: var(--ink); }
 .topbar .role { border: 0; border-radius: 0; padding: 0 16px; font-size: 14px; color: var(--ink-muted); }
 .topbar .menu { margin-left: 0; gap: 0; height: 100%; }
-@media (max-width: 960px) {
-  .topbar:has(.menu) { flex-wrap: wrap; height: auto; }
-  .topbar .menu { order: 1; flex-basis: 100%; height: 44px; overflow-x: auto; }
-  .topbar a.me { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-}
 .topbar .menu a { color: var(--ink-muted); border-radius: 0; padding: 0 16px; height: 100%; display: flex; align-items: center; font-size: 14px; border-bottom: 2px solid transparent; }
 .topbar .menu a:hover { background: var(--surface-1); color: var(--ink); text-decoration: none; }
 .topbar .menu a.active { background: transparent; color: var(--ink); font-weight: 600; border-bottom-color: var(--primary); }

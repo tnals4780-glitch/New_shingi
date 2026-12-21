@@ -1,4 +1,4 @@
-// CVT_EDIT_01 직접 수정: 자동으로 만든 정리 내용·영상·퀴즈를 사람이 직접 고친다
+// CVT_EDIT_01 직접 수정: 자동으로 만든 정리 내용·영상·미니게임·퀴즈를 사람이 직접 고친다
 // 내용 확인의 "전체 내용 보기·수정"과 미리보기의 "수정"에서 들어온다.
 // 맨 위 탭은 그대로 두고, 아래 목록·수정 칸만 바꿔 그린다(화면 전체를 다시 열지 않음).
 // 고친 값은 저장 버튼 없이 뒤에서 자동 저장하고, 영상 자막을 고치면 그 장면 음성을 뒤에서 다시 만든다.
@@ -101,6 +101,7 @@ function drawLower() {
 Pages['/edit'] = {
   title: '직접 수정',
   render() {
+    if (LIVE) return reviewEditor()
     const s = editState
     const tabs = [['text', '정리 내용'], ['video', '교육 영상'], ['game', '미니게임'], ['quiz', '퀴즈']]
     return `
@@ -124,6 +125,7 @@ Pages['/edit'] = {
   },
   mount() {
     bindLogout()
+    if (LIVE) return bindReviewEditor()
     const s = editState
     // 탭을 눌러도 화면 전체가 아니라 아래 칸만 바꾼다
     document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {
@@ -135,134 +137,61 @@ Pages['/edit'] = {
   },
 }
 
-if (LIVE) {
-  let draft = null
-  let selected = 0
-  let message = ''
-  const blank = () => ({title: '', detail: '', locator: '', quote: '', ordered: false, issues: []})
+let editorIndex = 0
+function reviewEditor() {
+  const doc = reviewState.doc
+  if (!doc || doc.id !== Store.job?.id) return loadingReview()
+  if (!doc.outline[editorIndex]) editorIndex = 0
+  const step = doc.outline[editorIndex]
+  if (!step) return header() + '<p>수정할 단계가 없습니다. 원문을 확인해 다시 올려 주세요.</p>'
+  const fields = {title:'작업 제목', detail:'작업 설명', part:'부품', tool:'공구', spec:'규격', condition:'적용 조건', caution:'주의사항', direction:'방향', quote:'원문 근거'}
+  return `${header()}<main class="page">${steps(1)}<h1>전체 내용 보기·수정</h1>
+    <p class="sub">${esc(doc.process)} · ${esc(doc.version)} · 저장하면 기존 콘텐츠는 재승인이 필요합니다.</p>
+    <div class="two"><section class="card form">
+      <label>작업 단계<select id="step-select">${doc.outline.map((row,i) =>
+        `<option value="${i}" ${i===editorIndex?'selected':''}>${i+1}. ${esc(row.title)}</option>`).join('')}</select></label>
+      <form id="step-editor" class="form">
+        ${Object.entries(fields).map(([key,label]) => `<label>${label}<textarea name="${key}" ${['title','detail','quote'].includes(key)?'required':''}>${esc(step[key])}</textarea></label>`).join('')}
+        <label><input type="checkbox" name="ordered" ${step.ordered?'checked':''}>작업 순서 확인</label>
+        ${step.issues.length ? `<p class="notice orange">${step.issues.map(esc).join('<br>')}</p>
+          <label><input type="checkbox" name="resolved">원문과 대조해 위 항목을 모두 해결했습니다</label>` : ''}
+        <button class="btn primary">검토 저장</button><p role="status" id="edit-message"></p>
+      </form></section>
+      <section class="card"><h2>${esc(step.locator)}</h2><p>${esc(doc.sections.find(row=>row.locator===step.locator)?.text)}</p></section></div>
+    <a class="btn" href="#/review">내용 확인으로 돌아가기</a></main>`
+}
 
-  Pages['/edit'] = {
-    title: '작업 단계 수정',
-    render() {
-      const doc = reviewState.doc
-      if (!doc || doc.id !== Store.job?.id) return loadingReview()
-      if (!draft || draft.id !== doc.id || draft.revision !== doc.revision) {
-        draft = { id: doc.id, revision: doc.revision, outline: structuredClone(doc.outline) }
-        selected = 0
-        message = ''
-      }
-      const step = draft.outline[selected]
-      const photoChoices = doc.assets || []
-      const selectedPhoto = photoChoices.find(asset => asset.name === step?.image)
-      const photoFinding = selectedPhoto?.vision
-      const regions = (photoFinding?.regions || []).filter(region => Array.isArray(region) &&
-        region.length === 4 && region.every(value => Number.isFinite(value) && value >= 0 && value <= 1))
-      return `${header()}<main class="page"><h1>전체 내용 보기·수정</h1>
-        <p class="sub">${esc(doc.process)} · ${esc(doc.version)}</p>
-        <div class="two-col">
-          <section class="card form"><label>작업 단계<select id="step-select">
-            ${draft.outline.map((entry,i)=>`<option value="${i}" ${i===selected?'selected':''}>${i+1}. ${esc(entry.title || '새 단계')}</option>`).join('')}
-          </select></label><button class="btn" type="button" id="append-step">단계 추가</button>
-            ${step ? `<form id="step-editor" class="form">
-              <label>작업 제목<input name="title" maxlength="180" value="${esc(step.title)}" required></label>
-              <label>작업 설명<textarea name="detail" maxlength="1600" required>${esc(step.detail)}</textarea></label>
-              <label>원문 위치<select name="locator" required><option value="">원문 위치 선택</option>
-                ${doc.sections.map(section => `<option value="${esc(section.locator)}" ${step.locator===section.locator?'selected':''}>${esc(section.locator)}</option>`).join('')}
-              </select></label>
-              <label>원문 근거<textarea name="quote" maxlength="16000" required>${esc(step.quote)}</textarea></label>
-              <label>작업 단계 이미지<select name="image">
-                <option value="">사진 연결 안 함</option>
-                ${photoChoices.map(asset => `<option value="${esc(asset.name)}" ${step.image === asset.name ? 'selected' : ''}>${esc(asset.locator)} · ${esc(asset.name)}</option>`).join('')}
-              </select></label>
-              <label><input name="ordered" type="checkbox" ${step.ordered?'checked':''}> 작업 순서를 확인했습니다</label>
-              ${step.issues.length ? `<p class="notice orange">${step.issues.map(esc).join('<br>')}</p>
-                <label><input name="resolved" type="checkbox"> 원문과 대조해 확인 항목을 해결했습니다</label>` : ''}
-              <button class="btn primary" type="submit">검토 저장</button>
-             </form>` : ''}
-            <p id="edit-message" role="status">${esc(message)}</p>
-          </section>
-          <section class="card"><h2>원문</h2>
-            <pre id="step-source">${esc(doc.sections.find(section => section.locator === step?.locator)?.text)}</pre>
-            <h2>연결 이미지</h2>
-            ${selectedPhoto ? `<div class="vision-image"><img class="page-image" src="${Api.photo(doc.id, selectedPhoto.name)}" alt="작업지침서 연결 이미지">
-              <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="표시 위치 후보">
-                ${regions.map(([x,y,w,h], i) => `<rect x="${x*1000}" y="${y*1000}" width="${w*1000}" height="${h*1000}" class="${step.roi && step.roi.every((value,j)=>value===regions[i][j])?'selected':''}"/><text x="${x*1000}" y="${Math.max(20,y*1000)}">${i+1}</text>`).join('')}
-              </svg></div>
-              <p class="muted">${esc(selectedPhoto.locator)} · 담당자가 작업 위치를 확인하세요.</p>` : '<p>연결된 사진이 없습니다.</p>'}
-            ${photoFinding?.status === 'review' ? `<div class="notice blue small"><strong>Vision 검수 초안</strong>
-              <p>${photoFinding.image_kind === 'uncertain' ? '유형 확인 필요' : photoFinding.has_photo ? (photoFinding.has_diagram ? '현장 사진 · 도면/CAD' : '현장 사진') : photoFinding.has_diagram ? '도면/CAD' : '기타 이미지'}</p>
-              <p>${esc(photoFinding.description)}</p>
-              <p>원문 일치 표기: ${esc((photoFinding.verified_labels || []).join(', ') || '확인 필요')}</p></div>` :
-              photoFinding?.status === 'unavailable' ? '<p>Vision 자동 검수를 완료하지 못했습니다. 이미지를 직접 확인하세요.</p>' : ''}
-            ${regions.map((_, index) => `<button type="button" class="btn" data-region="${index}">표시 위치 ${index+1}</button>`).join('')}
-          </section>
-        </div><a class="btn" href="#/review">내용 확인으로 돌아가기</a></main>`
-    },
-    mount() {
-      bindLogout()
-      const doc = reviewState.doc
-      if (!doc || doc.id !== Store.job?.id) {
-        if (!Store.job?.id) return go('/home')
-        Api.manual(Store.job.id).then(value => {
-          if (location.hash !== '#/edit') return
-          reviewState = { ...freshReview(), doc: value }
-          render()
-        }).catch(showReviewError)
-        return
-      }
-      const form = document.getElementById('step-editor')
-      function updateDraft() {
-        if (!form) return
-        const data = new FormData(form)
-        const step = draft.outline[selected]
-        for (const name of ['title','detail','locator','quote']) step[name] = data.get(name)
-        if (step.image !== data.get('image')) {
-          step.image = data.get('image') || ''
-          step.roi = null
-        }
-        step.ordered = data.has('ordered')
-        if (data.has('resolved')) step.issues = []
-      }
-      document.getElementById('step-select').onchange = event => {
-        updateDraft()
-        selected = Number(event.target.value)
-        render()
-      }
-      document.getElementById('append-step').onclick = () => {
-        updateDraft()
-        selected = draft.outline.length ? selected + 1 : 0
-        draft.outline.splice(selected, 0, blank())
-        render()
-      }
-      if (!form) return
-      form.elements.image.onchange = () => { updateDraft(); render() }
-      document.querySelectorAll('[data-region]').forEach(button => {
-        button.onclick = () => {
-          updateDraft()
-          const step = draft.outline[selected]
-          const asset = doc.assets.find(asset => asset.name === step.image)
-          step.roi = asset?.vision?.regions?.[Number(button.dataset.region)] || null
-          message = step.roi ? '후보 위치를 선택했습니다. 원문 확인 후 검토 저장을 누르세요.' : ''
-          render()
-        }
-      })
-      form.elements.locator.onchange = () => {
-        document.getElementById('step-source').textContent =
-          doc.sections.find(section => section.locator === form.elements.locator.value)?.text || ''
-      }
-      form.onsubmit = async event => {
-        event.preventDefault()
-        updateDraft()
-        event.submitter.disabled = true
-        try {
-          reviewState.doc = await Api.review(doc.id, draft.outline, doc.revision)
-          draft = { id: doc.id, revision: reviewState.doc.revision, outline: structuredClone(reviewState.doc.outline) }
-          message = '검토 내용을 저장했습니다.'
-        } catch (err) {
-          message = err.message
-        }
-        if (location.hash === '#/edit') render()
-      }
-    },
+function bindReviewEditor() {
+  const doc = reviewState.doc
+  if (!doc || doc.id !== Store.job?.id) return go('/review')
+  const form = document.getElementById('step-editor')
+  if (!form) return
+  const picker = document.getElementById('step-select')
+  let dirty = false
+  form.oninput = () => { dirty = true }
+  picker.onchange = () => {
+    if (dirty && !confirm('저장하지 않은 수정을 취소할까요?')) { picker.value = editorIndex; return }
+    editorIndex = Number(picker.value)
+    render()
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    const steps = structuredClone(doc.outline)
+    const step = steps[editorIndex]
+    const {ordered, resolved, ...values} = Object.fromEntries(new FormData(form))
+    Object.assign(step, values, {ordered: Boolean(ordered)})
+    if (resolved) { step.issues = []; step.holds = {} }
+    picker.disabled = event.submitter.disabled = true
+    try {
+      const saved = await Api.review(doc.id, steps, doc.revision)
+      if (!form.isConnected) return
+      reviewState = {...freshReview(), doc: saved}
+      previewState = freshPreview()
+      render()
+      document.getElementById('edit-message').textContent = '검토 내용을 저장했습니다.'
+    } catch (err) {
+      form.querySelector('[role=status]').textContent = err.message
+      picker.disabled = event.submitter.disabled = false
+    }
   }
 }
