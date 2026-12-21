@@ -52,6 +52,7 @@
 | POST | `/api/manuals` | 지침서 업로드 | 관리자 | 폼: `file`, `process`, `version`, 선택적 `previous` | 201: 지침서 상세 |
 | POST | `/api/manuals/sample` | 예제 지침서 불러오기 | 관리자 | 없음 | 201: 지침서 상세 |
 | GET | `/api/manuals/{id}` | 지침서 상세(작업 단계 포함) | 관리자 | 지침서 ID | 200: 지침서 상세 |
+| DELETE | `/api/manuals/{id}` | 지침서 삭제(만든 강좌·학습 기록·게시 요청·파일 함께 삭제, 생성 중이면 409) | 관리자 | 지침서 ID | 200: `ok`, 지운 강좌 수 `courses` |
 | GET | `/api/manuals/{id}/source` | 원본 파일 받기 | 관리자 | 지침서 ID | 200: 파일 본문 및 다운로드 헤더 |
 | GET | `/api/manuals/{id}/pages/{page}` | 원문 쪽 이미지(PNG, 1쪽부터, PDF만) | 관리자 | 지침서 ID, 페이지 번호 | 200: PNG |
 | POST | `/api/manuals/{id}/photos` | 사진 추가(PNG·JPEG, 16MB) | 관리자 | 지침서 ID, 폼: `file` | 201: `name`, `locator` |
