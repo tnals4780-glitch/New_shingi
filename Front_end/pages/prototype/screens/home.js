@@ -4,7 +4,16 @@
 // 작업마다 "삭제" 버튼 → 확인 창 → 원본 PDF와 만든 자료를 서버에서 바로 지운다.
 // 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 주고, 삭제는 DELETE /api/manuals/{id}로 지침서·강좌·학습 기록·파일을 함께 지운다.
 // 강좌를 만드는 중인 지침서는 서버가 409로 거절한다.
-const homeState = { deleted: [], asking: null, done: '', error: '', extended: [], remade: [], liveAsk: null, busy: false }
+// 여러 개 삭제: 작업마다 체크박스, 맨 위 "전체 선택"과 "선택 삭제" → 확인 창 → 하나씩 DELETE. 못 지운 작업은 이유와 함께 알려 주고 체크를 남긴다.
+const homeState = { deleted: [], asking: null, done: '', error: '', extended: [], remade: [], liveAsk: null, busy: false, selected: [], bulkAsk: null }
+// 목록 위 도구줄: 전체 선택 · n개 선택 · 선택 삭제
+const bulkBar = () => `
+  <div class="bulk-bar" id="bulkBar">
+    <label class="check bulk-all"><input type="checkbox" id="selAll" /> 전체 선택</label>
+    <span class="muted small" id="selCount" aria-live="polite">0개 선택</span>
+    <button class="btn danger-line" id="bulkDel" type="button" disabled>선택 삭제</button>
+  </div>`
+const pickBox = (id, name, on) => `<label class="pick" title="선택"><input type="checkbox" class="pick-in" data-pick="${esc(id)}" aria-label="${esc(name)} 선택"${on ? ' checked' : ''} /></label>`
 Pages['/home'] = {
   title: '변환 작업',
   render() {
@@ -30,9 +39,11 @@ Pages['/home'] = {
         ${noStoreBanner()}${noApi('자동 삭제·삭제 알림 메일')}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${homeState.error ? `<div class="notice red small" role="alert">${esc(homeState.error)}</div>` : ''}
+        ${LIVE || jobs.length ? bulkBar() : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
             <li class="list-row job-${j.status}">
+              ${pickBox(j.id, j.name, homeState.selected.includes(j.id))}
               <span class="doc-icon">📄</span>
               <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}${j.left != null ? ` 올림 · <span class="left-days">${leftText(j)}</span>` : ''}</div>
                 ${j.status === 'converting' ? '<div class="mini-bar"><div data-w="45%"></div></div>' : j.status === 'making' ? '<div class="mini-bar"><div data-w="60%"></div></div>' : ''}
@@ -44,9 +55,17 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        ${`<p class="muted small">${noApi('보관 기간·7일 연장')} 올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>`}
+        ${`<p class="muted small">${noApi('보관 기간·7일 연장')} 올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요. 여러 개는 체크한 뒤 "선택 삭제"로 한 번에 지울 수 있어요.</p>`}
       </main>
-      ${ask ? `
+      ${homeState.bulkAsk ? `
+      <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
+        <div class="modal">
+          <h2 id="delTitle">선택한 ${homeState.bulkAsk.length}개 작업을 삭제할까요?</h2>
+          <ul class="bulk-names">${homeState.bulkAsk.map((m) => `<li><strong>${esc(m.name)}</strong> <span class="muted">(${esc(m.rev)})</span></li>`).join('')}</ul>
+          <p class="muted">${LIVE ? '올린 지침서와 이 지침서로 만든 강좌(영상·미니게임·퀴즈), 작업자 학습 기록, 게시 요청을 서버에서 바로 지워요. 강좌를 만드는 중인 작업은 지우지 못하고 남아요. 지운 뒤에는 되돌릴 수 없어요.' : '처리 중인 작업은 멈추고, 올린 PDF와 만든 자료(영상·미니게임·퀴즈)를 서버에서 바로 지워요. 지운 뒤에는 되돌리거나 다시 받을 수 없어요.'}</p>
+          <div class="modal-btns"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delOk"${homeState.busy ? ' disabled' : ''}>${homeState.busy ? '삭제 중…' : `${homeState.bulkAsk.length}개 삭제`}</button></div>
+        </div>
+      </div>` : ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
         <div class="modal">
           <h2 id="delTitle">이 작업을 삭제할까요?</h2>
@@ -67,9 +86,63 @@ Pages['/home'] = {
     document.querySelectorAll('.remake').forEach((b) => (b.onclick = () => { homeState.remade.push(b.dataset.r); homeState.done = '실패한 장면만 다시 만들고 있어요.'; rerender() }))
     const rs = document.getElementById('resend'); if (rs) rs.onclick = () => { homeState.done = '인증 메일을 다시 보냈어요.'; rerender() }
     document.querySelectorAll('.del').forEach((b) => (b.onclick = () => { homeState.asking = b.dataset.id; homeState.done = ''; rerender() }))
-    const c = document.getElementById('delCancel'); if (c) { c.onclick = () => { homeState.asking = null; homeState.liveAsk = null; rerender() }; c.focus() }
+    // 체크박스: 고를 때마다 도구줄(전체 선택 상태, 개수, 선택 삭제 버튼)을 맞춘다. 다시 그리지 않아 초점이 그대로 남는다.
+    const names = {}
+    const syncBulk = () => {
+      const boxes = [...document.querySelectorAll('.pick-in')]
+      const n = boxes.filter((x) => x.checked).length
+      const all = document.getElementById('selAll'), cnt = document.getElementById('selCount'), del = document.getElementById('bulkDel')
+      if (!all) return
+      all.disabled = !boxes.length; all.checked = !!boxes.length && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length
+      cnt.textContent = `${n}개 선택`
+      del.disabled = !n; del.textContent = n ? `선택 삭제 (${n})` : '선택 삭제'
+    }
+    const bindPicks = () => {
+      document.querySelectorAll('.pick-in').forEach((x) => (x.onchange = () => {
+        const id = x.dataset.pick
+        homeState.selected = x.checked ? [...new Set([...homeState.selected, id])] : homeState.selected.filter((s) => s !== id)
+        syncBulk()
+      }))
+      syncBulk()
+    }
+    const selAll = document.getElementById('selAll')
+    if (selAll) selAll.onchange = () => {
+      const boxes = [...document.querySelectorAll('.pick-in')]
+      boxes.forEach((x) => (x.checked = selAll.checked))
+      homeState.selected = selAll.checked ? boxes.map((x) => x.dataset.pick) : []
+      syncBulk()
+    }
+    const bulkDel = document.getElementById('bulkDel')
+    if (bulkDel) bulkDel.onclick = () => {
+      if (!homeState.selected.length) return
+      homeState.bulkAsk = homeState.selected.map((id) => names[id] || { id, name: id, rev: '' })
+      homeState.done = ''; homeState.error = ''; rerender()
+    }
+    if (!LIVE) { SAMPLE_JOBS.forEach((j) => (names[j.id] = { id: j.id, name: j.name, rev: j.rev })); homeState.selected = homeState.selected.filter((id) => !homeState.deleted.includes(id)); bindPicks() }
+    const c = document.getElementById('delCancel'); if (c) { c.onclick = () => { homeState.asking = null; homeState.liveAsk = null; homeState.bulkAsk = null; rerender() }; c.focus() }
     const ok = document.getElementById('delOk')
-    if (ok && LIVE) ok.onclick = async () => {
+    if (ok && homeState.bulkAsk) ok.onclick = async () => {
+      const list = homeState.bulkAsk
+      if (!LIVE) {
+        list.forEach((m) => homeState.deleted.push(m.id))
+        homeState.selected = []; homeState.bulkAsk = null; homeState.error = ''
+        homeState.done = `${list.length}개 작업을 삭제했어요.`; rerender(); return
+      }
+      homeState.busy = true; rerender()
+      const fails = []; let gone = 0
+      for (const [i, m] of list.entries()) {
+        const b = document.getElementById('delOk'); if (b) b.textContent = `삭제 중… (${i + 1}/${list.length})`
+        try {
+          await Api.removeManual(m.id); gone++
+          if (Store.job && Store.job.id === m.id) Store.job = null
+        } catch (err) { fails.push({ ...m, why: err.message }) }
+      }
+      homeState.selected = fails.map((f) => f.id)
+      homeState.done = gone ? `${gone}개 작업을 삭제했어요.` : ''
+      homeState.error = fails.length ? `${fails.length}개는 지우지 못했어요. 지우지 못한 작업은 체크가 남아 있어요. ${fails.map((f) => `"${f.name}": ${f.why}`).join(' / ')}` : ''
+      homeState.busy = false; homeState.bulkAsk = null; rerender()
+    }
+    else if (ok && LIVE) ok.onclick = async () => {
       const m = homeState.liveAsk
       homeState.busy = true; rerender()
       try {
@@ -95,6 +168,7 @@ Pages['/home'] = {
         const st = MANUAL_STATUS[m.status] || { label: esc(m.status), tone: 'gray', next: '/review', btn: '열기' }
         return `
           <li class="list-row">
+            ${pickBox(m.id, m.process, homeState.selected.includes(m.id))}
             <span class="doc-icon">📄</span>
             <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">자동 삭제 날짜 없음</span></div></div>
             <span class="badge ${st.tone}">${st.label}</span>
@@ -103,6 +177,9 @@ Pages['/home'] = {
             <button class="link del-live" data-del="${esc(m.id)}" aria-label="${esc(m.process)} 삭제">삭제</button>
           </li>`
       }).join('') : '<li class="list-row muted">아직 올린 매뉴얼이 없어요. 오른쪽 위 버튼으로 시작해 주세요.</li>'
+      rows.forEach((m) => (names[m.id] = { id: m.id, name: m.process, rev: m.version }))
+      homeState.selected = homeState.selected.filter((id) => names[id])
+      bindPicks()
       box.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
         homeState.done = ''; homeState.error = '서버에 아직 7일 연장 기능(API)이 없어요. 서버에 보관 기간이 생기면 연결할게요.'; rerender()
       }))
