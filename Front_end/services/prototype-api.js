@@ -29,16 +29,21 @@ const Api = {
   },
 
   login: (username, password) => Api.call('/login', { method: 'POST', data: { username, password } }),
+  session: () => Api.call('/session'),
   logout: () => Api.call('/logout', { method: 'POST' }).catch(() => {}),
   manuals: () => Api.call('/manuals'),
   manual: (id) => Api.call('/manuals/' + encodeURIComponent(id)),
   upload: (form) => Api.call('/manuals', { method: 'POST', data: form }),
   review: (id, steps, revision, approve = false) =>
     Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve } }),
-  generate: (id) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST' }),
+  generate: (id, data) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST', data }),
   courses: () => Api.call('/courses'),
   course: (id) => Api.call('/courses/' + encodeURIComponent(id)),
+  publish: (id) => Api.call('/courses/' + encodeURIComponent(id) + '/publish', { method: 'POST' }),
+  player: (id, kind) => `?course=${encodeURIComponent(id)}#/pkg/${kind}`,
+  analysis: (id) => `/api/manuals/${encodeURIComponent(id)}/analysis.json`,
   pageImage: (id, page) => `/api/manuals/${encodeURIComponent(id)}/pages/${page}`,
+  photo: (id, name) => `/api/manuals/${encodeURIComponent(id)}/photos/${encodeURIComponent(name)}`,
   videoUrl: (id) => `/api/courses/${encodeURIComponent(id)}/video`,
 }
 

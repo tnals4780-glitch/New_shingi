@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-import fitz
+import pymupdf as fitz
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps
@@ -17,6 +17,7 @@ from Back_end.app.api.auth import password_digest, password_matches
 from database.db.training import dump
 from Back_end.app.documents.manuals import ROOT, upload as register_manual
 from Back_end.app.reviews.manuals import review as review_manual
+from Back_end.app.documents.analysis_files import approved_analysis_path
 from Back_end.schemas.training import Account, Answers, Generate, Login, Review
 from Back_end.app.agents.video.resources import LIBRARY
 from Back_end.app.routers.media import list_media, media_file
@@ -24,7 +25,8 @@ from Back_end.app.routers.media import list_media, media_file
 routes = APIRouter()
 COOKIE = 'wisync_session'
 TTL = 8 * 3600
-MAX_FILE = 16 * 1024 * 1024
+MAX_FILE = 50 * 1024 * 1024
+MAX_PHOTO = 16 * 1024 * 1024
 
 
 class SessionBook:
@@ -91,8 +93,11 @@ def require_course(training, key, user):
     return course
 
 
-def public_manual(document):
-    return {key: value for key, value in document.items() if key != 'source'}
+def public_manual(document, files):
+    result = {key: value for key, value in document.items() if key != 'source'}
+    path = approved_analysis_path(files, document['id'], document['revision'])
+    result['analysis_available'] = document['status'] == 'approved' and path.is_file() and not path.is_symlink()
+    return result
 
 
 def public_course(course, is_admin):
@@ -159,7 +164,7 @@ def manuals(user=Depends(admin), training=Depends(service)):
 def sample(user=Depends(admin), training=Depends(service)):
     source = ROOT / 'Back_end/app/documents/demo-instruction.txt'
     key = register_manual(training.repo, training.files, training.model, '포장 라벨 확인', 'DEMO', source.name, source.read_bytes())
-    return public_manual(require_manual(training, key))
+    return public_manual(require_manual(training, key), training.files)
 
 
 @routes.post('/manuals', status_code=201)
@@ -168,18 +173,18 @@ def upload(process: str = Form(max_length=100), version: str = Form(max_length=6
            user=Depends(admin), training=Depends(service)):
     data = file.file.read(MAX_FILE + 1)
     if not (0 < len(data) <= MAX_FILE and process.strip() and version.strip()):
-        raise InputError('공정·개정 번호를 입력하고 16 MB 이하의 지침서 파일을 선택해 주세요.')
+        raise InputError('공정·개정 번호를 입력하고 50 MB 이하의 지침서 파일을 선택해 주세요.')
     filename = Path((file.filename or 'manual').replace('\\', '/')).name[:180]
     try:
-        key = register_manual(training.repo, training.files, training.model, process.strip(), version.strip(), filename, data, previous or None)
+        key = register_manual(training.repo, training.files, training.model, process.strip(), version.strip(), filename, data, previous or None, vision=training.vision)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return public_manual(require_manual(training, key))
+    return public_manual(require_manual(training, key), training.files)
 
 
 @routes.get('/manuals/{key}')
 def manual_detail(key: str, user=Depends(admin), training=Depends(service)):
-    return public_manual(require_manual(training, key))
+    return public_manual(require_manual(training, key), training.files)
 
 
 @routes.get('/manuals/{key}/source')
@@ -187,6 +192,15 @@ def source_file(key: str, user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
     return Response(document['source'], media_type='application/octet-stream',
                     headers={'Content-Disposition': f'attachment; filename="source{safe_suffix(document["filename"])}"'})
+
+
+@routes.get('/manuals/{key}/analysis.json')
+def manual_analysis(key: str, user=Depends(admin), training=Depends(service)):
+    document = require_manual(training, key)
+    path = approved_analysis_path(training.files, document['id'], document['revision'])
+    if document['status'] != 'approved' or not path.is_file() or path.is_symlink():
+        raise HTTPException(404, '저장된 승인본 JSON을 찾을 수 없습니다.')
+    return FileResponse(path, media_type='application/json', filename=f'analysis-{document["id"]}.json')
 
 
 @routes.get('/manuals/{key}/pages/{page}')
@@ -214,9 +228,9 @@ def safe_suffix(name):
 @routes.post('/manuals/{key}/photos', status_code=201)
 def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
-    data = file.file.read(MAX_FILE + 1)
+    data = file.file.read(MAX_PHOTO + 1)
     try:
-        if not 0 < len(data) <= MAX_FILE:
+        if not 0 < len(data) <= MAX_PHOTO:
             raise ValueError
         with Image.open(io.BytesIO(data), formats=['PNG', 'JPEG']) as photo:
             if photo.width * photo.height > MAX_PIXELS:
@@ -232,7 +246,7 @@ def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training
     asset = {'name': f'{uuid4().hex}.png', 'locator': '담당자 등록 사진'}
     with training.repo.connect(write=True) as db:
         current = training.repo.decode(db.execute('SELECT assets, status FROM manuals WHERE id=?', (key,)).fetchone(), ('assets',))
-        if current['status'] == 'unreadable' or len(current['assets']) >= 48:
+        if current['status'] == 'unreadable' or sum(a['locator'] == '담당자 등록 사진' for a in current['assets']) >= 48:
             raise InputError('요청한 지침서에 사진을 더 등록할 수 없습니다.')
         folder = training.files / key
         folder.mkdir(exist_ok=True)
@@ -245,14 +259,18 @@ def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training
 def photo(key: str, name: str, user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
     if not any(item['name'] == name for item in document['assets']):
-        raise HTTPException(404)
+        raise HTTPException(404, '사진을 찾을 수 없습니다.')
     return FileResponse(training.files / key / name, media_type='image/png')
 
 
 @routes.put('/manuals/{key}/review')
 def review(key: str, payload: Review, user=Depends(admin), training=Depends(service)):
-    review_manual(training.repo, require_manual(training, key), payload)
-    return public_manual(require_manual(training, key))
+    document = require_manual(training, key)
+    try:
+        review_manual(training.repo, training.files, document, payload)
+    except OSError:
+        raise HTTPException(503, '승인본 JSON을 저장할 수 없습니다. 로컬 저장 경로를 확인하세요.') from None
+    return public_manual(require_manual(training, key), training.files)
 
 
 @routes.get('/studio-assets')
@@ -304,7 +322,7 @@ def submit(key: str, kind: str, payload: Answers, user=Depends(identity), traini
     if user[1] not in {'learner', 'educator'}:
         raise HTTPException(403, '교육 담당자 또는 학습자 계정이 필요합니다.')
     if kind not in {'quiz', 'game'} or course['status'] != 'published':
-        raise HTTPException(404)
+        raise HTTPException(404, '제출할 수 있는 퀴즈·게임이 없습니다.')
     return training.score(course, user[0], kind, payload.answers, record=user[1] == 'learner')
 
 

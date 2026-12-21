@@ -4,8 +4,11 @@ from unittest.mock import Mock
 
 import httpx
 import pymupdf as pdf
+from PIL import Image
+from io import BytesIO
 
 from Back_end.app.documents.analyze import Candidates, analyze_pdf
+from Back_end.app.documents.extract import read_pdf
 from ai.llm.local import OllamaClient
 from Back_end.app.llm_api import create_app
 
@@ -26,6 +29,20 @@ def sample_pdf(lines, table=False):
 
 
 SAMPLE = ["1. 카드 준비", "2. 색상 분류", "3. 카드 확인"]
+
+
+class PdfImageTests(unittest.TestCase):
+    def test_reused_work_image_is_extracted_on_each_page_beyond_old_limit(self):
+        image = BytesIO()
+        Image.new("RGB", (64, 64), "blue").save(image, format="PNG")
+        with pdf.open() as document:
+            for index in range(40):
+                page = document.new_page()
+                page.insert_text((30, 38), f"{index + 1}. Check item")
+                page.insert_image(pdf.Rect(80, 180, 300, 400), stream=image.getvalue())
+            _, assets = read_pdf(document.tobytes())
+        self.assertEqual(len(assets), 40)
+        self.assertEqual(assets[-1][:2], ("p40-work.png", "PDF 40쪽"))
 
 
 def long_pdf(pages):
@@ -52,30 +69,30 @@ class PdfApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_bad_uploads(self):
         for data, name, expected in [(b"abc", "a.pdf", 422), (b"%PDF-xxx", "a.pdf", 422),
                                      (sample_pdf([]), "empty.pdf", 422), (b"test", "file.txt", 415),
-                                     (b"x" * (16 * 1024**2 + 1), "large.pdf", 413)]:
+                                     (b"x" * (50 * 1024**2 + 1), "large.pdf", 413)]:
             with self.subTest(name=name):
                 self.assertEqual((await self.upload(data, name)).status_code, expected)
         self.client.run.assert_not_called()
 
-    async def test_300_page_pdf_keeps_last_step(self):
+    async def test_500_page_pdf_keeps_last_step(self):
         self.client.run.return_value = Candidates(steps=[
             {"first": 1, "last": 1, "facts": None},
         ])
-        response = await self.upload(long_pdf(300))
+        response = await self.upload(long_pdf(500))
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(len(body["sections"]), 300)
+        self.assertEqual(len(body["sections"]), 500)
         self.assertGreater(sum(len(s["text"]) for s in body["sections"]), 110_000)
-        self.assertEqual(len(body["outline"]), 300)
-        self.assertEqual(body["outline"][-1]["locator"], "PDF 300쪽 1행")
-        self.assertEqual(body["outline"][-1]["quote"], "300. Check cards")
-        self.assertEqual(self.client.run.call_count, 300)
+        self.assertEqual(len(body["outline"]), 500)
+        self.assertEqual(body["outline"][-1]["locator"], "PDF 500쪽 1행")
+        self.assertEqual(body["outline"][-1]["quote"], "500. Check cards")
+        self.assertEqual(self.client.run.call_count, 500)
 
-    async def test_301_page_pdf_rejected_before_inference(self):
-        response = await self.upload(long_pdf(301))
+    async def test_501_page_pdf_rejected_before_inference(self):
+        response = await self.upload(long_pdf(501))
         self.assertEqual(response.status_code, 422)
-        self.assertIn("300쪽", response.json()["detail"])
-        self.assertIn("301쪽", response.json()["detail"])
+        self.assertIn("500쪽", response.json()["detail"])
+        self.assertIn("501쪽", response.json()["detail"])
         self.client.run.assert_not_called()
 
     async def test_grounding_and_missing_unit(self):

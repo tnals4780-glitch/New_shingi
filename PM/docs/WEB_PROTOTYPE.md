@@ -34,9 +34,9 @@ DB를 처음 만들 때 설정되며 이미 생성된 계정의 암호는 위 �
 1. 관리자 화면의 **새 합성 예제 불러오기**를 누릅니다. 원문과 작업 단계·문서 개정 번호를 확인하고 승인합니다.
 2. **계정 관리**에서 교육 담당자와 학습자를 각각 생성합니다.
 3. 교육 담당자로 로그인해서 **교육 검색**에서 카드 공정을 찾습니다. 게시 전이면 **게시 요청**을 보내고 상태를 확인합니다.
-4. 관리자 화면의 **게시 요청**에서 지침서를 열어 영상·퀴즈·게임을 생성합니다. 영상 재생, 퀴즈 정답, 카드 순서를 검수하고 게시합니다.
+4. 관리자 화면의 **게시 요청**에서 지침서를 열어 영상·퀴즈을 생성합니다. 영상 재생, 퀴즈 정답, 작업 단계 근거를 검수하고 게시합니다.
 5. 교육 담당자로 검색해 교육을 실행합니다. 교육 담당자가 시범 채점한 결과는 학습 이력에 저장되지 않습니다.
-6. 학습자 계정으로 영상과 게임을 열고 퀴즈를 풉니다. 오답에서 작업 단계로 이동하고 **내 학습 기록**을 확인합니다.
+6. 학습자 계정으로 영상을 재생하고 퀴즈를 풉니다. 오답에서 작업 단계로 이동하고 **내 학습 기록**을 확인합니다.
 7. 관리자에서 퀴즈 단계 번호를 수정해 **이 콘텐츠만 재생성**합니다. 기존 게시본은 새로 검수한 버전을 게시할 때까지 이용할 수 있습니다.
 8. 헤더의 **블루 테마**, **한 열 배치**로 화면 디자인을 바꿉니다.
 
@@ -47,8 +47,8 @@ DB를 처음 만들 때 설정되며 이미 생성된 계정의 암호는 위 �
 | 문서 정규화 | `Back_end/app/documents/extract.py`, `ai/prompts/normalize.md` |
 | 영상·퀴즈·게임 생성기 | `Back_end/app/agents/`에 구현 추가 후 `Back_end/app/agents/registry.py`의 해당 유형에 이름 등록 |
 | 콘텐츠 프롬프트 | `ai/prompts/video.md`, `quiz.md`, `game.md` |
-| 웹 테마 | `Front_end/styles/themes.css`의 CSS 변수와 `Front_end/components/view-settings.js`의 선택 처리 |
-| 페이지 배치 | `Front_end/pages/dashboard/`의 마크업과 `Front_end/styles/training.css`의 배치 규칙 |
+| 웹 테마 | `Front_end/styles/prototype-theme-ibm.css`·`prototype-theme-ibm-dark.css`의 CSS 변수와 `Front_end/pages/prototype/theme-init.js`·`Front_end/components/prototype-ui.js`의 선택 처리 |
+| 페이지 배치 | `Front_end/pages/prototype/screens/`의 화면별 마크업과 `Front_end/styles/prototype.css`의 배치 규칙 (예전 `pages/dashboard/`는 지웠습니다) |
 | 영상 카드 테마 | `Back_end/app/agents/video/theme.py`에 팔레트 등록 후 `WISYNC_VIDEO_THEME=blueprint` 등으로 선택 |
 
 생성기는 `generate(steps, model, requested=None)`을 구현해 출력 데이터, 참조 단계 번호,
@@ -87,7 +87,7 @@ SQLite 파일과 영상 디렉터리는 같은 시점의 백업을 사용합니�
 
 ```bash
 python -m unittest discover -s tests/integration -p 'test_*.py'
-node --input-type=module --check < Front_end/pages/dashboard/training.js
+for f in Front_end/pages/prototype/*.js Front_end/pages/prototype/screens/*.js; do node --check "$f"; done
 ```
 
 브라우저 테스트는 Playwright, 동작하는 Chromium 실행 파일, 별도의 빈 시연 DB와

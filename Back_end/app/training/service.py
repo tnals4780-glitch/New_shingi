@@ -5,6 +5,7 @@ from shutil import rmtree
 from uuid import uuid4
 
 from Back_end.app.documents.extract import InputError
+from Back_end.app.documents.analysis_files import load_approved_analysis
 from database.db.training import dump
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
@@ -41,10 +42,12 @@ def verified_payload(kind, payload, ids, steps):
 
 
 class Training:
-    def __init__(self, repo, files, model, renderer, executor, generators):
+    def __init__(self, repo, files, model, renderer, executor, generators, *, windows_voice=False, vision=None):
         self.repo, self.files, self.model = repo, files, model
         self.renderer, self.executor = renderer, executor
         self.generators = generators
+        self.windows_voice = windows_voice
+        self.vision = vision
 
     def queue(self, manual, options):
         key = uuid4().hex
@@ -58,9 +61,13 @@ class Training:
                 raise InputError('이미 승인된 후속 개정본이 있습니다.')
             if db.execute("SELECT 1 FROM courses WHERE manual=? AND status='generating'", (manual['id'],)).fetchone():
                 raise InputError('이미 생성 중입니다.')
-            snapshot = db.execute('SELECT outline FROM approved_snapshots WHERE manual=? AND revision=?',
+            snapshot = db.execute('SELECT outline, created AS reviewed FROM approved_snapshots WHERE manual=? AND revision=?',
                                   (manual['id'], manual['revision'])).fetchone()
-            manual = {**manual, 'outline': json.loads(snapshot['outline'])}
+            if not snapshot:
+                raise InputError('현재 리비전의 승인 기록이 없습니다.')
+            analysis = load_approved_analysis(self.files, manual, snapshot)
+            document = {field: analysis[field] for field in ('analysis_id', 'process', 'version', 'revision')}
+            manual = {**manual, 'outline': analysis['outline']}
             selected = {}
             if options.media:
                 if (options.steps != sorted(set(options.steps)) or options.steps[0] < 1
@@ -82,7 +89,7 @@ class Training:
                     raise InputError('같은 승인본에서 생성한 콘텐츠만 이어서 편집할 수 있습니다.')
                 if 'items' not in base['body']:
                     raise InputError('이전 형식 강좌는 세 콘텐츠를 다시 생성해 주세요.')
-                body['items'] = base['body']['items']
+                body['items'] = {kind: item for kind, item in base['body']['items'].items() if kind in KINDS}
                 for other in KINDS.keys() - set(kinds):
                     for field in CONTENT_FIELDS[other]:
                         if field in base['body']:
@@ -93,10 +100,10 @@ class Training:
                 body['items']['video']['media'] = options.media.model_dump()
             db.execute('INSERT INTO courses (id,manual,revision,status,body,created) VALUES (?,?,?,?,?,?)',
                        (key, manual['id'], manual['revision'], 'generating', dump(body), time.time()))
-        self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected)
+        self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected, document)
         return key
 
-    def produce(self, key, manual, body, kinds, requested, selected=None):
+    def produce(self, key, manual, body, kinds, requested, selected, document):
         for kind in kinds:
             if self.repo.one('SELECT status FROM courses WHERE id=?', (key,))['status'] != 'generating':
                 return
@@ -105,11 +112,12 @@ class Training:
                     raise InputError('로컬 LLM 연결을 복구해 주세요.')
                 version, generator = self.generators[kind]
                 output, ids, prompt_version = generator(
-                    manual['outline'], self.model if manual['mode'] == 'local' else None, requested)
+                    manual['outline'], self.model if manual['mode'] == 'local' else None, requested,
+                    document=document)
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
                     voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
-                                         media=selected, windows_voice=bool(selected))
+                                         media=selected, windows_voice=self.windows_voice or bool(selected))
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
                 body['items'][kind] = {**body['items'][kind], 'status': 'ready', 'generator': version,
