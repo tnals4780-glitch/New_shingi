@@ -23,14 +23,15 @@ const REVIEW_GROUPS = [
 if (location.protocol === 'file:') {
   // 변환 작업 목록 (우리 서버에는 처리하는 동안만 남는다)
   window.SAMPLE_JOBS = [
-    { id: 'j0', name: '분전함 점검 작업지침서', rev: 'Rev.1', date: '2026.12.18', status: 'waiting', label: '대기 중 · 앞 순서 2개', note: '서버에서 차례로 처리해요 · 창을 닫아도 순서는 유지돼요' },
-    { id: 'j1', name: '배전반 결선 작업지침서', rev: 'Rev.4', date: '2026.12.01', status: 'converting', label: '변환 중 · 45%', note: '작업 단계별로 나누는 중 · 창을 닫아도 계속돼요' },
-    { id: 'j2', name: '모터 정렬 작업지침서', rev: 'Rev.2', date: '2026.11.28', status: 'failed', label: '변환 실패', note: '글자를 읽을 수 없는 스캔본이에요. 텍스트형 PDF로 다시 올려 주세요.' },
-    { id: 'j3', name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026.11.20', status: 'review', label: '확인할 항목 5개' },
-    { id: 'j3b', name: '스위치 교체 작업지침서', rev: 'Rev.2', date: '2026.11.25', status: 'making', label: '생성 중 · 영상·음성 60%', note: '확인한 값으로 영상·미니게임·퀴즈를 만드는 중이에요' },
-    { id: 'j4', name: '차단기 교체 작업지침서', rev: 'Rev.1', date: '2026.10.02', status: 'preview', label: '미리보기 중' },
-    { id: 'j5', name: '케이블 결선 작업지침서', rev: 'Rev.2', date: '2026.09.15', status: 'ready', label: '다운로드 대기 · 2일 뒤 자동 삭제' },
-    { id: 'j6', name: '접지선 연결 작업지침서', rev: 'Rev.1', date: '2026.08.30', status: 'downloaded', label: '다운로드함 · 3일 뒤 자동 삭제' },
+    { id: 'j0', name: '분전함 점검 작업지침서', rev: 'Rev.1', date: '2026.12.21', left: 7, status: 'waiting', label: '대기 중 · 앞 순서 2개', note: '서버에서 차례로 처리해요 · 창을 닫아도 순서는 유지돼요' },
+    { id: 'j1', name: '배전반 결선 작업지침서', rev: 'Rev.4', date: '2026.12.21', left: 7, status: 'converting', label: '변환 중 · 45%', note: '작업 단계별로 나누는 중 · 창을 닫아도 계속돼요' },
+    { id: 'j2', name: '모터 정렬 작업지침서', rev: 'Rev.2', date: '2026.12.20', left: 6, status: 'failed', label: '변환 실패', note: '글자를 읽을 수 없는 스캔본이에요. 텍스트형 PDF로 다시 올려 주세요.' },
+    { id: 'j3', name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026.12.15', left: 1, status: 'review', label: '확인할 항목 5개', note: '내일 자동 삭제돼요 · 확인을 더 해야 하면 7일 연장(한 번)' },
+    { id: 'j3b', name: '스위치 교체 작업지침서', rev: 'Rev.2', date: '2026.12.19', left: 5, status: 'making', label: '생성 중 · 영상·음성 60%', note: '확인한 값으로 영상·미니게임·퀴즈를 만드는 중이에요' },
+    { id: 'j3c', name: '절연 커버 장착 작업지침서', rev: 'Rev.1', date: '2026.12.18', left: 4, status: 'makefail', label: '생성 실패', note: '3단계 음성을 만들지 못했어요 · 확인한 값은 그대로 두고 다시 만들어요' },
+    { id: 'j4', name: '차단기 교체 작업지침서', rev: 'Rev.1', date: '2026.12.17', left: 3, status: 'preview', label: '미리보기 중' },
+    { id: 'j5', name: '케이블 결선 작업지침서', rev: 'Rev.2', date: '2026.12.16', left: 2, status: 'ready', label: '다운로드 대기' },
+    { id: 'j6', name: '접지선 연결 작업지침서', rev: 'Rev.1', date: '2026.12.12', got: '2026.12.17', left: 3, status: 'downloaded', label: '다운로드함 · 12.17 받음' },
   ]
 
   window.REVIEW_ITEMS = [
@@ -101,5 +102,12 @@ if (location.protocol === 'file:') {
   ]
   window.INFO_CARDS = [
     ['토크', '40 N·m'], ['공구', '토크 렌치'], ['부품', 'M10 볼트 4개'],
+  ]
+  window.RETRY_QUIZ = [
+    { q: '토크 렌치를 몇 N·m에 맞춰 M10 볼트를 조이나요?', a: '40 N·m', step: '3단계', opts: ['30 N·m', '40 N·m', '45 N·m', '50 N·m'] },
+    { q: '정해진 힘으로 볼트를 조이려면 무엇을 쓰나요?', a: '토크 렌치', step: '3단계', opts: ['토크 렌치', '육각 렌치', '니퍼', '드라이버'] },
+    { q: '마킹 펜 표시는 어떤 볼트에 하나요?', a: '토크 체결을 마친 볼트', step: '4단계', opts: ['가체결한 볼트', '토크 체결을 마친 볼트', '모든 볼트', '느슨한 볼트'] },
+    { q: '이미 조인 볼트는 어떻게 하나요?', a: '다시 조이지 않는다', step: '3단계', opts: ['한 번 더 조인다', '풀었다가 조인다', '다시 조이지 않는다', '손으로 확인 후 조인다'] },
+    { q: '절연 커버를 끼우는 것은 몇 단계인가요?', a: '5단계', step: '5단계', opts: ['2단계', '3단계', '4단계', '5단계'] },
   ]
 }

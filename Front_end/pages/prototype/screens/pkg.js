@@ -70,14 +70,14 @@ function freshPkg() {
     game: 0, picks: [[0, 1, 2], [], []], // 게임별로 누른 바 순서 (예시: 1게임에 3개 눌러 둠)
     gameScore: null,
     quiz: { mode: 'post', i: 2, ans: ['40 N·m', '토크 렌치', '토크 체결 후'], list: null, warn: '' },
-    firstScore: null, wrong: null,
+    firstScore: null, wrong: null, retries: 0,
   }
 }
 let pkgState = freshPkg()
 // 공용 기기에서도 기록이 섞이지 않게, 묶음을 처음 열면 학습자를 고르고 기록은 학습자별로 저장한다
-let pkgLearner = lesson || LIVE ? '' : '홍길동'
-const PKG_LEARNERS = lesson || LIVE ? [] : ['홍길동', '이영희', '박철수']
 const PKG_INFO = lesson || LIVE ? null : { manual: '판넬 조립 작업지침서', rev: 'Rev.3', revised: '2026.11.20', made: '2026.12.18', missing: ['부스바 체결 5단계 · 커버 나사 조임 기준 (담당자 확인 중)'] }
+const PKG_LEARNERS = lesson || LIVE ? [] : [{ no: '2024001', name: '홍길동' }, { no: '2024015', name: '이영희' }, { no: '2023102', name: '박철수' }]
+let pkgLearner = PKG_LEARNERS[0] || null
 
 function pkgHeader(where) {
   if (LIVE) return `<header class="topbar"><a class="logo" href="#/pkg">강좌 목록</a><span>${where}</span>
@@ -87,8 +87,8 @@ function pkgHeader(where) {
       <a href="#/pkg" class="logo">${lesson ? esc(lesson.title) : "판넬 조립 교육"}</a>
       <span class="where">${where}</span>
       <div class="spacer"></div>
-      <span class="me">오프라인 · 결과 CSV 내보내기</span>
-      <a href="#/pkg/who" class="learner" id="learner" title="학습자 바꾸기">학습자 ${esc(pkgLearner)} · 바꾸기</a>
+      <span class="me">오프라인 · 이 기기에 저장</span>
+      <a href="#/pkg/who" class="learner" id="learner" title="학습자 바꾸기">${esc(pkgLearner?.no || '')} ${esc(pkgLearner?.name || '')} · 바꾸기</a>
       ${themeToggle()}
     </header>`
 }
@@ -145,7 +145,7 @@ Pages['/pkg'] = {
           <div class="overall"><div class="row-between"><strong>${done} / ${COURSES.length} 강좌 완료</strong><span class="muted small">퀴즈를 모두 맞히면 다음 강좌가 열려요</span></div>
             <div class="bar"><div data-w="${(done / COURSES.length) * 100}%"></div></div></div>
           <ol class="csteps">${COURSES.map(row).join('')}</ol>
-          <p class="muted small note">학습 기록은 이 기기에 학습자별로 저장돼요. 다른 기기에서는 처음부터 시작해요. · <a href="#/pkg/pretest">사전 평가 화면 보기</a></p>
+          <p class="muted small note">학습 기록은 이 기기에 매뉴얼·판·사번별로 저장돼요. 다른 기기에서는 처음부터 시작해요. · <a href="#/pkg/pretest">사전 평가 화면 보기</a></p>
         </div>
       </main>`
   },
@@ -269,9 +269,9 @@ Pages['/pkg/quiz'] = {
     const s = pkgState
     const qz = s.quiz
     const list = qz.list || courseQuiz.map((_, i) => i) // 다시 풀기면 틀린 문제만
-    const q = courseQuiz[list[qz.i]]
+    const q = (!LIVE && !lesson && qz.mode === 'retry' ? RETRY_QUIZ : courseQuiz)[list[qz.i]]
     const last = qz.i === list.length - 1
-    const title = qz.mode === 'pre' ? '사전 평가' : qz.mode === 'retry' ? '틀린 문제 다시 풀기' : '퀴즈'
+    const title = qz.mode === 'pre' ? '사전 평가' : qz.mode === 'retry' ? '틀린 문제 다시 풀기 (같은 단계 다른 문제)' : '퀴즈'
     return `
       ${pkgHeader(lesson ? esc(lesson.version) : '부스바 체결')}
       <main class="page worker">
@@ -313,7 +313,9 @@ Pages['/pkg/quiz'] = {
         result.details.forEach((detail,i) => Object.assign(courseQuiz[i],
           {a:detail.expected, why:detail.explanation, step:detail.step + '단계'}))
       }
-      const wrong = list.filter((qi, k) => courseQuiz[qi].a !== qz.ans[k])
+      const bank = !LIVE && !lesson && qz.mode === 'retry' ? RETRY_QUIZ : courseQuiz
+      if (qz.mode === 'retry') s.retries = (s.retries || 0) + 1
+      const wrong = list.filter((qi, k) => bank[qi].a !== qz.ans[k])
       if (s.firstScore === null) s.firstScore = courseQuiz.length - wrong.length // 점수는 첫 제출 기준
       s.wrong = wrong
       go('/pkg/done')
@@ -365,7 +367,7 @@ Pages['/pkg/done'] = {
           ${pass ? '' : `<button class="btn big" id="retry">틀린 문제 다시 풀기 (${wrong.length}개)</button>`}
           <button class="btn primary big" id="nextCourse" ${pass ? '' : 'disabled'}>${pass ? '강좌 목록 ›' : '🔒 강좌 목록'}</button>
         </div>
-        <div class="export-row"><button class="btn" id="export">학습 결과 내보내기 (CSV)</button><span class="muted small">학습자·강좌·사전/사후 점수·완료 일시를 파일로 저장해 담당자에게 내요.</span></div>
+        <div class="export-row"><button class="btn" id="export">학습 결과 내보내기 (CSV)</button><span class="muted small">사번·이름·매뉴얼·판·강좌·사전/사후 점수·다시 푼 횟수·완료 일시를 파일로 저장해 담당자에게 내요.</span></div>
         ${pass ? '' : '<p class="hint center">퀴즈를 모두 맞히면 다음 강좌 버튼이 켜져요.</p>'}
       </main>`
   },
@@ -376,16 +378,17 @@ Pages['/pkg/done'] = {
     const retry = document.getElementById('retry')
     if (retry) retry.onclick = () => {
       if (s.firstScore === null) s.firstScore = 4
-      s.quiz = { mode: 'retry', i: 0, ans: [], list: wrong, warn: '' }
+      s.quiz = { mode: 'retry', i: 0, ans: [], list: wrong, warn: '' } // 같은 단계의 다른 문제로 낸다
       go('/pkg/quiz')
     }
     document.getElementById('nextCourse').onclick = () => { pkgState = freshPkg(); go('/pkg') }
     if (LIVE) { document.querySelector('.export-row').remove(); return }
     document.getElementById('export').onclick = () => {
       const cell = value => '"' + String(value).replace(/^[\s=+@-]/, "'$&").replaceAll('"','""') + '"'
-      const csv = '\ufeff학습자,강좌,사전 평가,사후 첫 점수,완료,일시\n' +
-        [pkgLearner, lesson?.title || '부스바 체결', `${s.pre ?? '-'}/${courseQuiz.length}`, `${s.firstScore ?? '-'}/${courseQuiz.length}`,
-         wrong.length ? '아니오' : '예', new Date().toISOString()].map(cell).join(',')
+      const csv = '\ufeff사번,이름,매뉴얼,판,강좌,사전 평가,사후 첫 점수,다시 푼 횟수,완료,완료 일시,기기\n' +
+        [pkgLearner?.no, pkgLearner?.name, lesson?.title || PKG_INFO?.manual, lesson?.version || PKG_INFO?.rev,
+         lesson?.title || '부스바 체결', `${s.pre ?? '-'}/${courseQuiz.length}`, `${s.firstScore ?? '-'}/${courseQuiz.length}`,
+         s.retries || 0, wrong.length ? '아니오' : '예', new Date().toISOString(), navigator.platform].map(value => cell(value ?? '')).join(',') + '\n'
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'wisync_learning_result.csv'
       document.body.appendChild(a); a.click(); a.remove()
     }
@@ -400,14 +403,37 @@ Pages['/pkg/who'] = {
       ${pkgHeader('학습자 고르기')}
       <main class="page worker narrow">
         <h1>누가 배우나요?</h1>
-        <p class="sub">이름 또는 사번을 입력하세요. 학습자가 바뀌면 새로 시작해요.</p>
-        <div class="who-list">${PKG_LEARNERS.map((n) => `<button class="option ${n === pkgLearner ? 'sel' : ''}" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
-        <label>새 학습자<input id="newName" placeholder="이름 또는 사번" /></label>
+        <p class="sub">사번과 이름으로 기록을 나눠요. 고르면 그 사람의 기록으로 이어서 배워요.</p>
+        <div class="who-list">${PKG_LEARNERS.map((n, i) => `<button class="option ${n.no === pkgLearner?.no ? 'sel' : ''}" data-n="${i}">${esc(n.no)} · ${esc(n.name)}</button>`).join('')}</div>
+        <strong class="small">새 학습자</strong>
+        <div class="two"><label>사번 (필수)<input id="newNo" placeholder="예: 2024001" inputmode="numeric" /></label><label>이름 (필수)<input id="newName" placeholder="홍길동" /></label></div>
+        <div class="error" id="error"></div>
         <div class="bottom-btns"><button class="btn primary big" id="go">이 이름으로 시작</button></div>
       </main>`
   },
   mount() {
-    document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { pkgLearner = b.dataset.n; render() }))
-    document.getElementById('go').onclick = () => { const v = document.getElementById('newName').value.trim(); if (lesson && !v && !pkgLearner) return; if (lesson) pkgState = freshPkg(); if (v) { pkgLearner = v; PKG_LEARNERS.push(v) }; go('/pkg') }
+    let selected = pkgLearner
+    document.querySelectorAll('[data-n]').forEach((button) => {
+      button.onclick = () => {
+        selected = PKG_LEARNERS[Number(button.dataset.n)]
+        document.querySelectorAll('[data-n]').forEach((option) => option.classList.toggle('sel', option === button))
+      }
+    })
+    document.getElementById('go').onclick = () => {
+      const no = document.getElementById('newNo').value.trim(), name = document.getElementById('newName').value.trim()
+      if (no || name) {
+        if (!no || !name) return (document.getElementById('error').textContent = '사번과 이름을 모두 넣어 주세요.')
+        const old = PKG_LEARNERS.find((x) => x.no === no)
+        selected = old || { no, name }
+        if (!old) PKG_LEARNERS.push(selected)
+      }
+      if (!selected) {
+        document.getElementById('error').textContent = '학습자를 선택해 주세요.'
+        return
+      }
+      if (pkgLearner?.no !== selected.no) pkgState = freshPkg()
+      pkgLearner = selected
+      go('/pkg')
+    }
   },
 }

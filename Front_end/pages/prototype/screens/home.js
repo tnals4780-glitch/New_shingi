@@ -1,16 +1,19 @@
 // CVT_HOME_01 변환 작업 홈
-// 상태 8가지: 대기 중 · 변환 중 · 변환 실패 · 확인할 항목 n개 · 생성 중 · 미리보기 중 · 다운로드 대기 · 다운로드함
+// 상태 9가지: 대기 중 · 변환 중 · 변환 실패 · 확인할 항목 n개 · 생성 중 · 생성 실패 · 미리보기 중 · 다운로드 대기 · 다운로드함
+// 작업마다 삭제까지 남은 날을 보여 주고, 확인 중인 작업은 7일 연장(한 번)을 할 수 있다. 이메일 인증 전에는 새 변환이 잠긴다.
 // 작업마다 "삭제" 버튼 → 확인 창 → 원본 PDF와 만든 자료를 서버에서 바로 지운다.
 // 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 준다. 삭제 API는 아직 없어 서버 화면에는 삭제 버튼을 두지 않는다.
-const homeState = { deleted: [], asking: null, done: '' }
+const homeState = { deleted: [], asking: null, done: '', extended: [], remade: [] }
 Pages['/home'] = {
   title: '변환 작업',
   render() {
     // 상태별로 이어서 갈 화면과 버튼 (변환 중에는 이어서 갈 화면이 없다)
-    const next = { failed: '/upload', review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
-    const tone = { waiting: 'blue', making: 'blue', converting: 'blue', failed: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
-    const btn = { failed: '다시 올리기', review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
-    const jobs = LIVE ? [] : SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id))
+    const next = { failed: '/upload', makefail: '/home', review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
+    const tone = { waiting: 'blue', making: 'blue', converting: 'blue', failed: 'red', makefail: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
+    const btn = { failed: '다시 올리기', makefail: '다시 만들기', review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
+    const jobs = LIVE ? [] : SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id)).map((j) => homeState.remade.includes(j.id) ? { ...j, status: 'making', label: '생성 중 · 다시 만드는 중', note: '실패한 장면만 다시 만들어요' } : j)
+    const unverified = !LIVE && (Store.company || {}).verified === false
+    const leftText = (j) => { const d = j.left + (homeState.extended.includes(j.id) ? 7 : 0); return d <= 1 ? '<b class="del-soon">내일 자동 삭제</b>' : `${d}일 뒤 자동 삭제` }
     const ask = LIVE ? null : SAMPLE_JOBS.find((j) => j.id === homeState.asking)
     return `
       ${header()}
@@ -20,23 +23,26 @@ Pages['/home'] = {
             <h1>변환 작업</h1>
             <p class="sub">작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.</p>
           </div>
-          <a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>
+          ${unverified ? '<span class="btn primary big" aria-disabled="true" id="newLocked">🔒 새 매뉴얼 변환</span>' : '<a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>'}
         </div>
-        ${noStoreBanner()}
+        ${unverified ? '<div class="notice orange small" id="verifyBox">이메일 인증을 마쳐야 매뉴얼을 올릴 수 있어요. 인증 링크는 24시간 동안 쓸 수 있어요. · <button class="link" id="resend">인증 메일 다시 보내기</button></div>' : ''}
+        ${LIVE ? '' : noStoreBanner()}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
             <li class="list-row job-${j.status}">
               <span class="doc-icon">📄</span>
-              <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}</div>
+              <div class="grow"><strong>${j.name}</strong><div class="muted">${j.rev} · ${j.date}${j.left != null ? ` 올림 · <span class="left-days">${leftText(j)}</span>` : ''}</div>
                 ${j.status === 'converting' ? '<div class="mini-bar"><div data-w="45%"></div></div>' : j.status === 'making' ? '<div class="mini-bar"><div data-w="60%"></div></div>' : ''}
                 ${j.note ? `<div class="muted small job-note">${j.note}</div>` : ''}</div>
               <span class="badge ${tone[j.status]}">${j.label}</span>
-              ${btn[j.status] ? `<a href="#${next[j.status]}" class="btn ${['ready', 'downloaded'].includes(j.status) ? '' : 'primary'}">${btn[j.status]}</a>` : `<span class="btn ghost-wait" aria-disabled="true">${j.status === 'waiting' ? '대기 중…' : j.status === 'making' ? '생성 중…' : '변환 중…'}</span>`}
+              ${j.status === 'makefail' ? '' : btn[j.status] ? `<a href="#${next[j.status]}" class="btn ${['ready', 'downloaded'].includes(j.status) ? '' : 'primary'}">${btn[j.status]}</a>` : `<span class="btn ghost-wait" aria-disabled="true">${j.status === 'waiting' ? '대기 중…' : j.status === 'making' ? '생성 중…' : '변환 중…'}</span>`}
+              ${j.status === 'review' && j.left <= 1 && !homeState.extended.includes(j.id) ? `<button class="link ext" data-x="${j.id}">7일 연장</button>` : ''}
+              ${j.status === 'makefail' ? `<button class="btn primary remake" data-r="${j.id}">다시 만들기</button>` : ''}
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        <p class="muted small">${LIVE ? '작업은 사내 서버에 보관됩니다.' : `받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}`}</p>
+        ${LIVE ? '<p class="muted small">작업은 사내 서버에 보관됩니다.</p>' : `<p class="muted small">올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>`}
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
@@ -55,6 +61,9 @@ Pages['/home'] = {
       document.querySelectorAll('[data-w]').forEach((el) => (el.style.width = el.dataset.w))
       Pages['/home'].mount()
     }
+    document.querySelectorAll('.ext').forEach((b) => (b.onclick = () => { homeState.extended.push(b.dataset.x); homeState.done = '7일 연장했어요. 연장은 한 번만 할 수 있어요.'; rerender() }))
+    document.querySelectorAll('.remake').forEach((b) => (b.onclick = () => { homeState.remade.push(b.dataset.r); homeState.done = '실패한 장면만 다시 만들고 있어요.'; rerender() }))
+    const rs = document.getElementById('resend'); if (rs) rs.onclick = () => { homeState.done = '인증 메일을 다시 보냈어요.'; rerender() }
     document.querySelectorAll('.del').forEach((b) => (b.onclick = () => { homeState.asking = b.dataset.id; homeState.done = ''; rerender() }))
     const c = document.getElementById('delCancel'); if (c) { c.onclick = () => { homeState.asking = null; rerender() }; c.focus() }
     const ok = document.getElementById('delOk')
