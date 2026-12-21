@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 from http import HTTPStatus
 from concurrent.futures import ThreadPoolExecutor
@@ -20,10 +22,22 @@ from Back_end.app.api.auth import password_digest
 from database.db.training import Repository
 from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
+from Back_end.app.training import retention
 
 FRONTEND = Path(__file__).resolve().parents[2] / 'Front_end'
 # 문구 없이 올라온 오류도 화면에 그대로 보여 줄 수 있게 한국어 detail로 바꿉니다.
 DEFAULT_DETAIL = {404: '요청한 자료를 찾을 수 없습니다.', 405: '지원하지 않는 요청 방식입니다.'}
+
+
+async def clean_expired(training):
+    # 7일 보관이 끝난 작업을 켤 때와 그 뒤 주기적으로 지운다. WISYNC_AUTO_DELETE=0이면 지우지 않는다.
+    every = max(60, int(os.getenv('WISYNC_SWEEP_SECONDS', '600')))
+    while True:
+        try:
+            await asyncio.to_thread(retention.sweep, training)
+        except Exception:  # 지우기가 실패해도 서버는 계속 돈다. 다음 차례에 다시 한다.
+            logging.getLogger(__name__).exception('자동 삭제 중 오류')
+        await asyncio.sleep(every)
 
 
 def create_app():
@@ -38,7 +52,10 @@ def create_app():
             password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
             if len(password) < 12:
                 raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
-            repo.execute('INSERT INTO users VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
+            repo.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
+        if os.getenv('WISYNC_ADMIN_EMAIL', '').strip():
+            # 관리자 알림·비밀번호 찾기 메일 주소. 내 정보 화면에서 바꿀 수도 있다.
+            repo.execute("UPDATE users SET email=? WHERE username='admin' AND email=''", (os.environ['WISYNC_ADMIN_EMAIL'].strip().lower(),))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
         port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')
@@ -60,9 +77,11 @@ def create_app():
         app.state.training = Training(repo, assets, model, renderer, pool, generators,
                                       windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision)
         app.state.sessions = SessionBook()
+        cleaner = asyncio.create_task(clean_expired(app.state.training))
         try:
             yield
         finally:
+            cleaner.cancel()
             pool.shutdown(wait=True, cancel_futures=False)
 
     app = FastAPI(title='WI-Sync', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
