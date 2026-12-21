@@ -49,7 +49,7 @@ function editLower() {
   return `
     <ul class="review-list">
       ${list.map((t, i) => `<li><button class="item ${i === s.sel ? 'sel' : ''}" data-i="${i}">${t}</button></li>`).join('')}
-      ${s.tab === 'quiz' ? '<li><button class="link left">+ 문제 추가</button></li>' : ''}
+      ${s.tab === 'quiz' ? '<li><button class="link left">+ 문제 추가</button></li><li class="muted small qset">사후 5 · 사전 5 · 다시 풀기 5 (강좌마다 15문항, 이보다 적게 지울 수 없음)</li>' : ''}
     </ul>
     <section class="card side" id="editor">
       ${editor}
