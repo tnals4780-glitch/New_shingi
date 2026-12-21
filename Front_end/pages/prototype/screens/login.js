@@ -15,7 +15,7 @@ Pages['/login'] = {
           <div class="center small login-links"><a href="#/pwfind">비밀번호 찾기</a> · 처음이신가요? <a href="#/signup"><b>회원가입</b></a></div>
           <p class="hint">${LIVE
             ? '서버 계정으로 로그인해요. 지금 서버는 아이디만 받아서, 이메일 로그인은 백엔드가 바뀌면 맞출게요.'
-            : '시제품: 아무 이메일·비밀번호나 넣으면 들어가요. 비밀번호 x는 실패 예시, xxxxx는 5회 실패 잠금 예시.'}</p>
+            : '시제품: 아무 이메일·비밀번호나 넣으면 들어가요. 비밀번호 x는 실패 예시, xxxxx는 여러 번 틀려 잠시 막힌 예시.'}</p>
         </form>
       </main>`
   },
@@ -45,14 +45,14 @@ Pages['/login'] = {
         return
       }
       if (pw.value === 'xxxxx') {
-        document.getElementById('error').textContent = '5회 틀려서 10분 동안 로그인할 수 없어요. 10분 뒤 다시 시도하거나 비밀번호 찾기를 이용해 주세요.'
+        document.getElementById('error').textContent = '잠시 로그인할 수 없어요. 10분 뒤 다시 시도하거나 비밀번호 찾기를 이용해 주세요.'
         return
       }
       if (pw.value === 'x') {
-        document.getElementById('error').textContent = '이메일 또는 비밀번호가 맞지 않아요. (5회 틀리면 10분 동안 잠겨요)'
+        document.getElementById('error').textContent = '이메일 또는 비밀번호가 맞지 않아요.'
         return
       }
-      Store.company = Store.company || { name: '', manager: '김OO', email: email.value }
+      Store.company = Store.company || { name: '', manager: '김OO', email: email.value, verified: true }
       const back = sessionStorage.getItem('after-login'); sessionStorage.removeItem('after-login')
       go(back || '/home') // 로그인 전에 열려던 화면이 있으면 그리로 돌아간다
     }
