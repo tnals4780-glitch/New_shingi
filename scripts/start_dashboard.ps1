@@ -2,32 +2,30 @@ param([switch]$Launch, [switch]$NoBrowser)
 
 $ErrorActionPreference = 'Stop'
 $dashboard = 'http://127.0.0.1:8765'
-$login = "$dashboard/assets/pages/prototype/index.html#/login"
-function Open-WISyncFrontend39 {
-    param([string]$Address, [switch]$CheckOnly)
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+$login = "$dashboard/"
+function Open-WISyncDashboard {
+    param([string]$Address, [bool]$CheckOnly = $false, [int]$Attempts = 1)
+    $healthUrl = "$($Address.TrimEnd('/'))/api/health"
+    for ($attempt = 0; $attempt -lt $Attempts; $attempt++) {
         try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $Address -TimeoutSec 2
-            if ($response.Content -match 'name="wi-sync-frontend" content="39"') {
-                if (-not $CheckOnly) { Start-Process $Address }
-                return
-            }
-            Write-Warning 'Another version is using port 8765. Close it before launching WI-Sync 39.'
-            return
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUrl -TimeoutSec 2
         } catch {
-            if ($_.Exception.Response -or $attempt -eq 29) { throw }
+            if ($attempt -eq $Attempts - 1) { throw }
             Start-Sleep -Milliseconds 500
+            continue
         }
+        if ($response.Headers['X-WISync-Dashboard'] -ne 'manual-delete-v1') {
+            throw 'A previous WI-Sync server is using port 8765. Stop it, then run Start-WI-Sync.bat again.'
+        }
+        if (-not $CheckOnly) { Start-Process $Address }
+        return
     }
 }
 if ($Launch) {
     try { $health = Invoke-RestMethod "$dashboard/api/health" -TimeoutSec 2 } catch { $health = $null }
     if ($health.status -eq 'ok') {
-        if ($health.mode -ne 'local') {
-            throw 'Port 8765 is running another version. Stop the previous WI-Sync server before restarting.'
-        }
-        Write-Host "WI-Sync 39: $login"
-        Open-WISyncFrontend39 -Address $login -CheckOnly:$NoBrowser
+        Open-WISyncDashboard -Address $login -CheckOnly ([bool]$NoBrowser)
+        Write-Host "WI-Sync: $login"
         return
     }
 }
@@ -94,10 +92,10 @@ try {
             }
         }
         if (-not $NoBrowser) {
-            $browserJob = Start-Job -ArgumentList $login -ScriptBlock ${function:Open-WISyncFrontend39}
+            $browserJob = Start-Job -ArgumentList $login, $false, 30 -ScriptBlock ${function:Open-WISyncDashboard}
         }
     }
-    Write-Host "WI-Sync 39: $login (Ctrl+C to stop)"
+    Write-Host "WI-Sync: $login (Ctrl+C to stop)"
     & $python -m uvicorn Back_end.app.main:app --host 127.0.0.1 --port 8765 --no-proxy-headers
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard server stopped with an error.' }
 } finally {
