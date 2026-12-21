@@ -12,12 +12,14 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하${LIVE ? '' : ' · 서버에 최대 7일 임시 보관'}</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하${LIVE ? '' : ' · 7일 안에 받지 않으면 자동 삭제'}</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
             <label>판<input id="rev" placeholder="예: Rev.3" /></label>
             <label>개정일<input id="date" type="date" /></label>
+            <div class="notice orange small" id="sameRev" hidden>같은 판 작업이 있어요 (확인할 항목 5개 · 내일 자동 삭제). <a href="#/review" class="link">이어서 하기</a> · <button class="link" id="newAnyway">그래도 새로 올리기</button></div>
+            <label class="check approve"><input type="checkbox" id="approve" /> 회사에서 이 자료를 외부 서비스에 올려도 된다는 승인을 받았어요 (필수)</label>
             <div class="error" id="error"></div>
             <button class="btn primary big" id="submit" disabled>업로드하고 정리 시작</button>
             <p class="muted small" id="afterHint">판·개정일은 결과 파일 이름과 작업자 화면 첫머리에 들어가 구판과 구별돼요.</p>
@@ -39,8 +41,16 @@ ${LIVE ? '' : `
     let fileName = ''
     let picked = null // 실제로 올릴 파일
 
-    const check = () => { $('submit').disabled = !(fileName && $('name').value && $('rev').value && $('date').value) }
+    let anyway = false
+    const check = () => {
+      // 같은 매뉴얼 이름·판이 이미 있으면 새로 올리기 전에 이어서 할지 묻는다
+      const same = SAMPLE_JOBS.some((j) => j.name === $('name').value.trim() && j.rev === $('rev').value.trim())
+      $('sameRev').hidden = !same || anyway
+      $('submit').disabled = !(fileName && $('name').value && $('rev').value && $('date').value && $('approve').checked) || (same && !anyway)
+    }
     ;['name', 'rev', 'date'].forEach((id) => ($(id).oninput = check))
+    $('approve').onchange = check
+    $('newAnyway').onclick = () => { anyway = true; check() }
 
     function pickFile(f) {
       if (!f) return

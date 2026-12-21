@@ -75,7 +75,7 @@ Pages['/review'] = {
             <h1>내용 확인</h1>
             <p class="sub">확인이 필요한 항목만 골라 보여 드려요. 원문과 비교해 맞는 값을 눌러 주세요.</p>
           </div>
-          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a></div>
+          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><span class="small keep" id="keep">${s.extended ? '8일 뒤 자동 삭제' : '<b class="del-soon">내일 자동 삭제</b> · <button class="link" id="extend">7일 연장</button>'}</span><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a></div>
         </div>
         <div class="review">
           <ul class="groups">${REVIEW_GROUPS.map(group).join('')}</ul>
@@ -154,7 +154,7 @@ Pages['/review'] = {
         rerender()
       } else if (remain === -1) {
         // 다 확인하면 처음 상태로 되돌려 두고 미리보기로 (영상·게임·퀴즈 자동 생성)
-        reviewState = { index: 0, done: [], hold: [], choice: null, open: [], holding: false }
+        reviewState = { index: 0, done: [], hold: [], choice: null, open: [], holding: false, extended: s.extended }
         go('/preview')
       } else {
         s.index = remain
@@ -183,6 +183,7 @@ Pages['/review'] = {
       document.getElementById('next').disabled = s.choice === null
       document.querySelectorAll('.choice').forEach((c) => c.classList.remove('sel'))
     }
+    const ex = document.getElementById('extend'); if (ex) ex.onclick = () => { s.extended = true; rerender() }
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
     // 보류: 사유를 적어야 보류할 수 있다. 수치 항목은 보류하면 다운로드가 막힌다고 함께 알린다 (서버 연결 시엔 화면에서만 보류)
     document.getElementById('hold').onclick = () => { s.holding = !s.holding; rerender() }

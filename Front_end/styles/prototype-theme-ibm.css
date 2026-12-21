@@ -342,3 +342,26 @@ label input:focus, label select:focus, .choice-input:focus, .caption-edit input:
 .page.narrow .card.form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 /* 모바일에서도 사용자 이름(내 정보로 가는 길)은 보이게 */
 @media (max-width: 767px) { .topbar a.me { display: inline; padding: 0 2px; font-size: 13px; white-space: nowrap; } .topbar .learner { padding: 0 2px; font-size: 13px; } }
+
+/* ---- _40 추가: 레드팀 2차 반영 ---- */
+.del-soon { color: var(--error); }
+.title-side .keep { display: block; margin: 4px 0; }
+.check-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.check.approve { margin: 4px 0; }
+.qset { padding: 8px 4px; }
+.small-drop { min-height: 88px; padding: 16px; margin: 16px 0; text-align: center; }
+.summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
+.summary .card { display: flex; flex-direction: column; gap: 4px; }
+.summary select { font: inherit; padding: 8px; margin-top: 4px; }
+.table-wrap { overflow-x: auto; }
+@media (max-width: 1199px) { .summary { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 767px) { .topbar .menu a { padding: 0 6px; font-size: 13px; } }
+/* 학습 결과 표: 태블릿·휴대폰에서는 한 사람씩 카드로 */
+@media (max-width: 767px) { .summary .huge { font-size: 28px; } }
+@media (max-width: 1199px) {
+  .table-wrap thead { display: none; }
+  .table-wrap tr { display: block; border-bottom: 1px solid var(--hairline); padding: 8px 0; }
+  .table-wrap td { display: flex; justify-content: space-between; gap: 12px; padding: 2px 4px; border: 0; }
+  .table-wrap td::before { content: attr(data-l); color: var(--muted, #6f6f6f); }
+}
+@media (min-width: 768px) and (max-width: 1199px) { .table-wrap tbody { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; } }
