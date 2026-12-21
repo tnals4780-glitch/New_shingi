@@ -1,5 +1,6 @@
 import json
 import unittest
+from pathlib import Path
 
 import httpx
 
@@ -109,6 +110,9 @@ class LocalApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body["status"], "draft")
             self.assertEqual(body["step_ids"], ids)
             self.assertEqual(len(body["result"][field]), len(ids))
+            prompt = Path(__file__).resolve().parents[2] / "ai" / "prompts" / f"{kind}.md"
+            request = json.loads(self.requests[-1].content)
+            self.assertEqual(request["messages"][0]["content"], prompt.read_text(encoding="utf-8"))
             if kind == "video":
                 self.assertEqual(body["result"]["scenes"][0]["locator"], self.sample["steps"][0]["locator"])
 

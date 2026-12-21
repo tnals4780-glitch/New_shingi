@@ -51,6 +51,17 @@ class ClientTests(unittest.TestCase):
 
         self.assertEqual(OllamaClient(transport=httpx.MockTransport(handle)).chat("system", "test"), "OK")
 
+    def test_vision_validates_json_and_sends_image_only_to_loopback(self):
+        from Back_end.app.agents.vision import VisualFinding
+        def handle(request):
+            self.assertEqual(str(request.url), "http://127.0.0.1:11435/api/chat")
+            body = json.loads(request.content)
+            self.assertEqual(body["messages"][1]["images"], ["YWJj"])
+            self.assertNotIn("format", body)
+            return reply('```json\n{"image_kind":"cad","description":"도면","labels":[]}\n```')
+        client = OllamaClient(model="qwen3-vl:2b-instruct", transport=httpx.MockTransport(handle))
+        self.assertEqual(client.run_image(PROMPTS / "vision.md", {}, b"abc", VisualFinding).image_kind, "cad")
+
     def test_invalid_config(self):
         for opts in ({"port": True}, {"port": 0}, {"port": 65536}, {"model": ""},
                      {"model": "qwen:cloud"}, {"model": "qwen:4b-cloud"},
@@ -115,4 +126,4 @@ class ClientTests(unittest.TestCase):
 
         client = OllamaClient(transport=httpx.MockTransport(handle))
         with self.assertRaises(InputError):
-            select("quiz", rows, [2, 3], [2, 3], 1, 4, client, None)
+            select(PROMPT, rows, [2, 3], [2, 3], 1, 4, client, None)

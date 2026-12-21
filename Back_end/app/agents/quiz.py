@@ -1,13 +1,14 @@
-from Back_end.app.agents.selection import RNG, select
+from Back_end.app.agents.selection import PROMPTS, RNG, select
 from Back_end.app.documents.extract import InputError
 
 VERSION = 'next-step-v1'
+PROMPT = PROMPTS / 'quiz.md'
 
 
-def generate(steps, model, requested=None):
+def generate(steps, model, requested=None, *, document=None):
     ordered = [i for i, step in enumerate(steps, 1) if step['ordered']]
     eligible = [i for i in ordered if i - 1 in ordered]
-    ids, prompt = select('quiz', steps, eligible, eligible[:4], 1, 4, model, requested)
+    ids, prompt = select(PROMPT, steps, eligible, eligible[:4], 1, 4, model, requested, document=document)
     questions = []
     for i in ids:
         current, previous = steps[i-1], steps[i-2]

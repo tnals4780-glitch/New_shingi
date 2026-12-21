@@ -16,8 +16,8 @@ class Plan(BaseModel, extra='forbid'):
     steps: list[int] = Field(min_length=1, max_length=32)
 
 
-def select(kind, steps, allowed, default, minimum, maximum, model, requested):
-    prompt = PROMPTS / f'{kind}.md'
+def select(prompt, steps, allowed, default, minimum, maximum, model, requested, *, document=None):
+    kind = prompt.stem
     mode = 'reviewer' if requested is not None else 'rules'
     ids = requested if requested is not None else default
     if requested is None and model:
@@ -30,7 +30,10 @@ def select(kind, steps, allowed, default, minimum, maximum, model, requested):
             'AllowedPlan', __base__=Plan,
             steps=(list[Literal[*allowed]], Field(min_length=minimum, max_length=min(maximum, len(allowed), 32))),
         )
-        ids = model.run(prompt, {'steps': rows, 'allowed_ids': allowed}, plan).steps
+        payload = {'steps': rows, 'allowed_ids': allowed}
+        if document is not None:
+            payload['document'] = document
+        ids = model.run(prompt, payload, plan).steps
         mode = 'local'
     if (not minimum <= len(ids) <= maximum or ids != sorted(set(ids))
             or any(i not in allowed for i in ids)):

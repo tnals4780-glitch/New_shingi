@@ -29,6 +29,8 @@
 
 ## 저장소 구조
 
+Git 원격 저장소(`origin`)는 [tnals4780-glitch/New_shingi](https://github.com/tnals4780-glitch/New_shingi)입니다.
+
 폴더는 담당 역할을 기준으로 나누며, 담당 브랜치 이름은 폴더 이름과 같습니다.
 
 - `PM/`은 제품 요구사항, 구조, 진행 상황, 하드웨어·프로토콜·안전 문서(`PM/docs/`)를 관리합니다.

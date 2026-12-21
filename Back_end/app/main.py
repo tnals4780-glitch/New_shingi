@@ -43,6 +43,8 @@ def create_app():
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
         port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')
         model = client(int(port), llm_name) if llm_name else None
+        vision_name = os.getenv('WISYNC_VISION_MODEL', '').strip()
+        vision = OllamaClient(int(os.getenv('WISYNC_VISION_PORT', '11435')), vision_name) if vision_name else None
         renderer = settings()
         if bool(renderer[1]) != bool(renderer[2]):
             raise RuntimeError('로컬 TTS 실행 파일과 음성 모델을 함께 설정해 주세요.')
@@ -53,7 +55,8 @@ def create_app():
         generators = {kind: resolve(kind, os.getenv(f'WISYNC_{kind.upper()}_GENERATOR', 'default'))
                       for kind in GENERATORS}
         pool = ThreadPoolExecutor(max_workers=1)
-        app.state.training = Training(repo, assets, model, renderer, pool, generators)
+        app.state.training = Training(repo, assets, model, renderer, pool, generators,
+                                      windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision)
         app.state.sessions = SessionBook()
         try:
             yield
@@ -101,9 +104,13 @@ def create_app():
         return response
 
     @app.get('/', include_in_schema=False)
-    def home():
-        # 첫 화면 = 웹 시제품(로그인부터). 시제품이 상대 경로(../../styles)를 써서 파일을 직접 주지 않고 주소를 옮긴다.
-        return RedirectResponse('/assets/pages/prototype/index.html#/login')
+    def home(next: str = ''):
+        query = '?next=training' if next == 'training' else ''
+        return RedirectResponse(f'/assets/pages/prototype/index.html{query}#/login')
+
+    @app.get('/training', include_in_schema=False)
+    def learner_home():
+        return RedirectResponse('/assets/pages/prototype/index.html?live=1#/pkg')
 
     @app.get('/api/health', response_model=Health, status_code=200)
     def health(request: Request):

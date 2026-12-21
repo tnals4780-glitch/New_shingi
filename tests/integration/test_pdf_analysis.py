@@ -4,8 +4,11 @@ from unittest.mock import Mock
 
 import httpx
 import pymupdf as pdf
+from PIL import Image
+from io import BytesIO
 
 from Back_end.app.documents.analyze import Candidates, analyze_pdf
+from Back_end.app.documents.extract import read_pdf
 from ai.llm.local import OllamaClient
 from Back_end.app.llm_api import create_app
 
@@ -26,6 +29,20 @@ def sample_pdf(lines, table=False):
 
 
 SAMPLE = ["1. 카드 준비", "2. 색상 분류", "3. 카드 확인"]
+
+
+class PdfImageTests(unittest.TestCase):
+    def test_reused_work_image_is_extracted_on_each_page_beyond_old_limit(self):
+        image = BytesIO()
+        Image.new("RGB", (64, 64), "blue").save(image, format="PNG")
+        with pdf.open() as document:
+            for index in range(40):
+                page = document.new_page()
+                page.insert_text((30, 38), f"{index + 1}. Check item")
+                page.insert_image(pdf.Rect(80, 180, 300, 400), stream=image.getvalue())
+            _, assets = read_pdf(document.tobytes())
+        self.assertEqual(len(assets), 40)
+        self.assertEqual(assets[-1][:2], ("p40-work.png", "PDF 40쪽"))
 
 
 def long_pdf(pages):

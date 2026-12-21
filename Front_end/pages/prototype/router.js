@@ -30,10 +30,22 @@ function go(path) {
 }
 
 window.addEventListener('hashchange', render)
-window.addEventListener('DOMContentLoaded', render)
-
-// "슬라이드로 보기" 버튼은 시연용(파일로 열 때)만. 서버에 연결된 화면에서는 내용을 가리지 않게 없앤다.
-window.addEventListener('DOMContentLoaded', () => {
-  const toggle = document.querySelector('.slide-toggle')
-  if (LIVE && toggle) toggle.remove()
+window.addEventListener('DOMContentLoaded', async () => {
+  if (LIVE) document.querySelector('.slide-toggle')?.remove()
+  if (LIVE && !location.hash.startsWith('#/pkg')) {
+    const requested = location.hash
+    try {
+      const me = await Api.session()
+      const permitted = requested === '#/me' || requested === '#/results' ||
+        (me.role === 'educator' && requested === '#/requests')
+      if (!requested || requested === '#/login' || (me.role !== 'admin' && !permitted)) {
+        enterTeamHome(me)
+      } else {
+        Store.company = { name: '', manager: me.username, role: me.role }
+      }
+    } catch {
+      Store.company = null
+    }
+  }
+  render()
 })
