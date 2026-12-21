@@ -36,7 +36,7 @@ Pages['/home'] = {
           ${unverified ? '<span class="btn primary big" aria-disabled="true" id="newLocked">🔒 새 매뉴얼 변환</span>' : '<a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>'}
         </div>
         ${unverified ? '<div class="notice orange small" id="verifyBox">이메일 인증을 마쳐야 매뉴얼을 올릴 수 있어요. 인증 링크는 24시간 동안 쓸 수 있어요. · <button class="link" id="resend">인증 메일 다시 보내기</button></div>' : ''}
-        ${noStoreBanner()}${noApi('자동 삭제·삭제 알림 메일')}
+        ${noStoreBanner()}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${homeState.error ? `<div class="notice red small" role="alert">${esc(homeState.error)}</div>` : ''}
         ${LIVE || jobs.length ? bulkBar() : ''}
@@ -55,7 +55,7 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        ${`<p class="muted small">${noApi('보관 기간·7일 연장')} 올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요. 여러 개는 체크한 뒤 "선택 삭제"로 한 번에 지울 수 있어요.</p>`}
+        ${`<p class="muted small">올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요. 여러 개는 체크한 뒤 "선택 삭제"로 한 번에 지울 수 있어요.</p>`}
       </main>
       ${homeState.bulkAsk ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
@@ -170,18 +170,23 @@ Pages['/home'] = {
           <li class="list-row">
             ${pickBox(m.id, m.process, homeState.selected.includes(m.id))}
             <span class="doc-icon">📄</span>
-            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">자동 삭제 날짜 없음</span></div></div>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">${leftLabel(m)}</span></div></div>
             <span class="badge ${st.tone}">${st.label}</span>
             <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
-            <button class="link ext-live" data-ext="${esc(m.id)}">7일 연장</button>
+            ${m.can_extend && m.days_left <= 1 ? `<button class="link ext-live" data-ext="${esc(m.id)}">7일 연장</button>` : ''}
             <button class="link del-live" data-del="${esc(m.id)}" aria-label="${esc(m.process)} 삭제">삭제</button>
           </li>`
       }).join('') : '<li class="list-row muted">아직 올린 매뉴얼이 없어요. 오른쪽 위 버튼으로 시작해 주세요.</li>'
       rows.forEach((m) => (names[m.id] = { id: m.id, name: m.process, rev: m.version }))
       homeState.selected = homeState.selected.filter((id) => names[id])
       bindPicks()
-      box.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
-        homeState.done = ''; homeState.error = '서버에 아직 7일 연장 기능(API)이 없어요. 서버에 보관 기간이 생기면 연결할게요.'; rerender()
+      box.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async () => {
+        b.disabled = true
+        try {
+          await Api.extend(b.dataset.ext)
+          homeState.done = '7일 연장했어요. 연장은 한 번만 할 수 있어요.'; homeState.error = ''
+        } catch (err) { homeState.done = ''; homeState.error = err.message }
+        rerender()
       }))
       box.querySelectorAll('[data-del]').forEach((b) => {
         const m = rows.find((r) => r.id === b.dataset.del)

@@ -2,7 +2,9 @@ import io
 from datetime import date
 import os
 import secrets
+import shutil
 import sqlite3
+import subprocess
 import time
 from pathlib import Path
 from threading import Lock
@@ -17,10 +19,15 @@ from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
 from database.db.training import dump
 from Back_end.app.training.package import package
+from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, upload as register_manual
 from Back_end.app.reviews.manuals import review as review_manual
 from Back_end.app.documents.analysis_files import approved_analysis_path
-from Back_end.schemas.training import Account, Answers, Generate, Login, Review
+from Back_end.schemas.training import (Account, Answers, Forgot, Generate, Login, MailSettings, PasswordChange,
+                                      PasswordCheck, PasswordReset, Review)
+from Back_end.app.messaging import mail
+import hashlib
+from threading import Thread
 from Back_end.app.agents.video.resources import LIBRARY
 from Back_end.app.routers.media import list_media, media_file
 
@@ -49,6 +56,11 @@ class SessionBook:
         with self.lock:
             user = self.tokens.get(token)
         return user[:2] if user and user[2] > time.monotonic() else None
+
+    def close_user(self, username, keep=None):
+        # 비밀번호를 바꾸거나 탈퇴하면 그 계정의 다른 로그인을 모두 끝낸다.
+        with self.lock:
+            self.tokens = {key: value for key, value in self.tokens.items() if value[0] != username or key == keep}
 
     def close(self, token):
         with self.lock:
@@ -99,6 +111,7 @@ def public_manual(document, files):
     result = {key: value for key, value in document.items() if key != 'source'}
     path = approved_analysis_path(files, document['id'], document['revision'])
     result['analysis_available'] = document['status'] == 'approved' and path.is_file() and not path.is_symlink()
+    result.update(retention.describe(document))
     return result
 
 
@@ -145,13 +158,129 @@ def whoami(user=Depends(identity), training=Depends(service)):
     return {'username': user[0], 'role': user[1], 'mode': 'local' if training.model else 'demo'}
 
 
+def check_password(training, username, password):
+    user = training.repo.one('SELECT digest FROM users WHERE username=?', (username,))
+    if not user or not password_matches(password, user['digest']):
+        raise InputError('지금 비밀번호가 맞지 않아요.')
+
+
+def valid_new_password(password):
+    # 팀 서버 기준: 계정 암호는 12자 이상. 화면설계서의 "영문+숫자"도 함께 확인한다.
+    if len(password) < 12 or not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
+        raise InputError('새 비밀번호는 영문과 숫자를 섞어 12자 이상이어야 해요.')
+
+
+def later(fn, *args):
+    # 메일은 느릴 수 있어 화면 응답을 기다리게 하지 않는다.
+    Thread(target=fn, args=args, daemon=True).start()
+
+
+def outbox(training):
+    return training.files.parent
+
+
+def origin(request):
+    return os.getenv('WISYNC_ORIGIN') or f'{request.url.scheme}://{request.url.netloc}'
+
+
+@routes.get('/me')
+def me(user=Depends(identity), training=Depends(service)):
+    row = training.repo.one('SELECT username, role, email, mail_prefs FROM users WHERE username=?', (user[0],))
+    return {'username': row['username'], 'role': row['role'], 'email': row['email'],
+            'mail': [flag == '1' for flag in row['mail_prefs']], 'mail_server': mail.configured()}
+
+
+@routes.put('/me/mail')
+def mail_settings(payload: MailSettings, user=Depends(identity), training=Depends(service)):
+    taken = training.repo.one('SELECT username FROM users WHERE email=? AND username<>?', (payload.email.lower(), user[0]))
+    if payload.email and taken:
+        raise InputError('다른 계정이 쓰는 이메일이에요.')
+    training.repo.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
+                          (payload.email.lower(), ''.join('1' if on else '0' for on in payload.mail), user[0]))
+    return me(user, training)
+
+
+RESET_TTL = 30 * 60
+
+
+def reset_digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@routes.post('/password/forgot')
+def forgot(payload: Forgot, request: Request, training=Depends(service)):
+    """재설정 링크(30분, 한 번만)를 메일로 보낸다. 가입 여부를 드러내지 않게 늘 같은 답을 준다."""
+    request.app.state.sessions.check_rate(request.client.host if request.client else 'local')
+    user = training.repo.one('SELECT username, email FROM users WHERE email=?', (payload.email.lower(),)) if payload.email else None
+    if user:
+        token = secrets.token_urlsafe(32)
+        with training.repo.connect(write=True) as db:
+            db.execute('DELETE FROM password_resets WHERE username=? OR expires<?', (user['username'], time.time()))
+            db.execute('INSERT INTO password_resets (token, username, expires) VALUES (?,?,?)',
+                       (reset_digest(token), user['username'], time.time() + RESET_TTL))
+        link = f'{origin(request)}/assets/pages/prototype/index.html?reset={token}#/pwreset'
+        later(mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
+              f'{user["username"]} 계정의 비밀번호를 새로 정하려면 30분 안에 아래 링크를 여세요. 링크는 한 번만 쓸 수 있어요.\n\n{link}\n\n'
+              '요청하지 않았다면 이 메일은 무시해 주세요.')
+    return {'ok': True, 'minutes': RESET_TTL // 60}
+
+
+def live_reset(db, token):
+    row = db.execute('SELECT username, expires, used FROM password_resets WHERE token=?', (reset_digest(token),)).fetchone()
+    if not row or row['used'] or row['expires'] < time.time():
+        raise HTTPException(410, '링크가 만료됐거나 이미 쓴 링크예요.')
+    return row
+
+
+@routes.get('/password/reset')
+def reset_info(token: str, training=Depends(service)):
+    with training.repo.connect() as db:
+        row = live_reset(db, token[:200])
+    return {'username': row['username']}
+
+
+@routes.post('/password/reset')
+def reset_password(payload: PasswordReset, request: Request, training=Depends(service)):
+    valid_new_password(payload.new)
+    with training.repo.connect(write=True) as db:
+        row = live_reset(db, payload.token)
+        db.execute('UPDATE password_resets SET used=? WHERE token=?', (time.time(), reset_digest(payload.token)))
+        db.execute('UPDATE users SET digest=? WHERE username=?', (password_digest(payload.new), row['username']))
+    request.app.state.sessions.close_user(row['username'])
+    return {'ok': True}
+
+
+@routes.post('/me/password')
+def change_password(payload: PasswordChange, request: Request, user=Depends(identity), training=Depends(service)):
+    check_password(training, user[0], payload.current)
+    valid_new_password(payload.new)
+    training.repo.execute('UPDATE users SET digest=? WHERE username=?', (password_digest(payload.new), user[0]))
+    request.app.state.sessions.close_user(user[0], keep=request.cookies.get(COOKIE))
+    return {'ok': True}
+
+
+@routes.post('/me/leave')
+def leave(payload: PasswordCheck, request: Request, response: Response, user=Depends(identity), training=Depends(service)):
+    # 회원 탈퇴: 비밀번호를 한 번 더 확인하고 계정과 내 학습 기록·게시 요청을 바로 지운다.
+    if user[1] == 'admin':
+        raise HTTPException(409, '관리자 계정은 탈퇴할 수 없어요. 다른 관리자에게 계정 정리를 요청해 주세요.')
+    check_password(training, user[0], payload.password)
+    with training.repo.connect(write=True) as db:
+        db.execute('DELETE FROM results WHERE username=?', (user[0],))
+        db.execute('DELETE FROM publication_requests WHERE requester=?', (user[0],))
+        db.execute('DELETE FROM users WHERE username=?', (user[0],))
+    request.app.state.sessions.close_user(user[0])
+    response.delete_cookie(COOKIE, httponly=True, samesite='strict', secure=os.getenv('WISYNC_SECURE_COOKIE') == '1')
+    return {'ok': True}
+
+
 @routes.post('/learners', status_code=201)
 def add_learner(payload: Account, user=Depends(admin), training=Depends(service)):
     if len(payload.password) < 12:
         raise InputError('학습자 암호는 12자 이상이어야 합니다.')
     try:
-        training.repo.execute('INSERT INTO users VALUES (?,?,?)',
-                              (payload.username, password_digest(payload.password), payload.role))
+        training.repo.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
+                              (payload.username, password_digest(payload.password), payload.role, payload.email.lower()))
     except sqlite3.IntegrityError as exc:
         raise InputError('이미 사용 중인 아이디입니다.') from exc
     return {'username': payload.username}
@@ -159,7 +288,9 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
 
 @routes.get('/manuals')
 def manuals(user=Depends(admin), training=Depends(service)):
-    return training.repo.many('SELECT id, family, process, version, filename, status, mode, created, revision_date FROM manuals ORDER BY created DESC')
+    rows = training.repo.many('''SELECT id, family, process, version, filename, status, mode, created, revision_date,
+                                 kept_from, downloaded, extended FROM manuals ORDER BY created DESC''')
+    return [{**row, **retention.describe(row)} for row in rows]
 
 
 @routes.post('/manuals/sample', status_code=201)
@@ -182,7 +313,12 @@ def upload(process: str = Form(max_length=100), version: str = Form(max_length=6
                               vision=training.vision, revision_date=revision_date.isoformat() if revision_date else None)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
-    return public_manual(require_manual(training, key), training.files)
+    document = require_manual(training, key)
+    issues = sum(len(step['issues']) for step in document['outline'])
+    if issues:
+        later(mail.notify_admins, training.repo, outbox(training), 'review', f'[WI-Sync] 확인할 항목 {issues}개: {document["process"]}',
+              f'"{document["process"]} · {document["version"]}" 변환이 끝났어요. 확인할 항목 {issues}개가 있어요. WI-Sync 홈에서 이어서 확인해 주세요.')
+    return public_manual(document, training.files)
 
 
 @routes.get('/manuals/{key}')
@@ -198,6 +334,18 @@ def delete_manual(key: str, user=Depends(admin), training=Depends(service)):
         raise HTTPException(404, '지침서를 찾을 수 없습니다.') from exc
     except InputError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@routes.post('/manuals/{key}/extend')
+def extend_manual(key: str, user=Depends(admin), training=Depends(service)):
+    # 확인 중인 작업만 받기 전에 한 번 7일 연장 (spec: screens-spec.js 홈 "기준")
+    try:
+        retention.extend(training.repo, key)
+    except LookupError as exc:
+        raise HTTPException(404, '지침서를 찾을 수 없습니다.') from exc
+    except InputError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return public_manual(require_manual(training, key), training.files)
 
 
 @routes.get('/manuals/{key}/source')
@@ -314,6 +462,52 @@ def course_detail(key: str, user=Depends(identity), training=Depends(service)):
     return public_course(require_course(training, key, user), user[1] == 'admin')
 
 
+NUMERIC = ('토크', '규격', '치수', '길이', 'N·m', 'mm', '온도', '압력')
+
+
+def video_seconds(path):
+    # 영상 길이(초). ffprobe가 없으면 None (화면이 영상 정보로 직접 읽는다)
+    tool = shutil.which('ffprobe')
+    if not tool or not path.is_file():
+        return None
+    try:
+        out = subprocess.run([tool, '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(path)],
+                             capture_output=True, text=True, timeout=20, check=True).stdout
+        return round(float(out.strip()), 1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+@routes.get('/courses/{key}/checks')
+def course_checks(key: str, user=Depends(admin), training=Depends(service)):
+    """미리보기 자동 점검 (spec: screens-spec.js 미리보기 "기준"). 모두 통과해야 게시·다운로드로 간다."""
+    course = require_course(training, key, user)
+    manual = require_manual(training, course['manual'])
+    body, outline = course['body'], manual['outline']
+    issues = sum(len(step['issues']) for step in outline)
+    held = [issue for step in outline for issue in step.get('holds', {})]
+    numeric = [issue for issue in held if any(word in issue for word in NUMERIC)]
+    items = body.get('items', {})
+    missing = [name for kind, name in (('video', '영상'), ('game', '미니게임'), ('quiz', '퀴즈'))
+               if items.get(kind, {}).get('status') != 'ready']
+    titles = {i: step['title'] for i, step in enumerate(outline, 1)}
+    locators = {step['locator'] for step in outline}
+    scenes_ok = all(titles.get(scene['id']) == scene['title'] for scene in body.get('scenes', []))
+    quiz_ok = all(q['locator'] in locators for q in body.get('quiz', []))
+    same_revision = course['revision'] == manual['revision'] and manual['status'] == 'approved'
+    checks = [
+        {'id': 'issues', 'label': '확인 항목 모두 처리', 'ok': issues == 0, 'detail': f'남은 확인 항목 {issues}개' if issues else ''},
+        {'id': 'holds', 'label': '수치 항목 보류 없음', 'ok': not numeric, 'detail': ', '.join(numeric[:3])},
+        {'id': 'items', 'label': '영상·미니게임·퀴즈 모두 만듦', 'ok': not missing, 'detail': ('만들지 못함: ' + ', '.join(missing)) if missing else ''},
+        {'id': 'scenes', 'label': '영상 장면이 승인한 작업 단계와 맞음', 'ok': scenes_ok, 'detail': ''},
+        {'id': 'quiz', 'label': '퀴즈마다 원문 근거 있음', 'ok': quiz_ok, 'detail': ''},
+        {'id': 'revision', 'label': '최신 승인본으로 만듦', 'ok': same_revision, 'detail': '' if same_revision else '내용 확인을 다시 승인한 뒤 새로 만들어 주세요.'},
+    ]
+    path = training.files / body.get('video_asset', course['id']) / 'lesson.mp4'
+    return {'passed': all(c['ok'] for c in checks), 'checks': checks,
+            'video_seconds': video_seconds(path), 'scenes': len(body.get('scenes', []))}
+
+
 @routes.get('/courses/{key}/video')
 def video(key: str, user=Depends(identity), training=Depends(service)):
     course = require_course(training, key, user)
@@ -328,7 +522,10 @@ def download_package(key: str, user=Depends(admin), training=Depends(service)):
     course = require_course(training, key, user)
     manual = require_manual(training, course['manual'])
     video_path = training.files / course['body'].get('video_asset', course['id']) / 'lesson.mp4'
-    return package(course, video_path, manual['revision_date'])
+    response = package(course, video_path, manual['revision_date'])
+    # 처음 받은 날부터 7일 뒤 자동 삭제. 다시 받아도 날짜는 그대로.
+    retention.mark_downloaded(training.repo, manual['id'])
+    return response
 
 
 @routes.post('/courses/{key}/publish')

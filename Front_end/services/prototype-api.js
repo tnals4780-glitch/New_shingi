@@ -16,7 +16,9 @@ const Api = {
       body: json ? JSON.stringify(data) : data,
     })
     const body = await res.json().catch(() => ({}))
-    if (res.status === 401 && path !== '/login') {
+    // 로그인 없이 여는 화면(비밀번호 찾기·재설정 등)에서는 로그인 화면으로 보내지 않는다
+    const open = typeof PUBLIC_ROUTES !== 'undefined' && PUBLIC_ROUTES.includes(location.hash.replace('#', '') || '/')
+    if (res.status === 401 && path !== '/login' && !open) {
       sessionStorage.clear()
       go('/login')
     }
@@ -31,15 +33,43 @@ const Api = {
   login: (username, password) => Api.call('/login', { method: 'POST', data: { username, password } }),
   session: () => Api.call('/session'),
   logout: () => Api.call('/logout', { method: 'POST' }).catch(() => {}),
+  changePassword: (current, next) => Api.call('/me/password', { method: 'POST', data: { current, new: next } }),
+  me: () => Api.call('/me'),
+  saveMail: (email, mail) => Api.call('/me/mail', { method: 'PUT', data: { email, mail } }),
+  forgot: (email) => Api.call('/password/forgot', { method: 'POST', data: { email } }),
+  resetInfo: (token) => Api.call('/password/reset?token=' + encodeURIComponent(token)),
+  resetPassword: (token, next) => Api.call('/password/reset', { method: 'POST', data: { token, new: next } }),
+  leave: (password) => Api.call('/me/leave', { method: 'POST', data: { password } }),
   manuals: () => Api.call('/manuals'),
   manual: (id) => Api.call('/manuals/' + encodeURIComponent(id)),
-  upload: (form) => Api.call('/manuals', { method: 'POST', data: form }),
+  // 업로드는 보낸 양을 알 수 있게 XMLHttpRequest로 보낸다. onSent(0~1)
+  upload: (form, onSent) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/manuals')
+    xhr.withCredentials = true
+    xhr.upload.onprogress = (e) => { if (onSent && e.lengthComputable) onSent(e.loaded / e.total) }
+    xhr.upload.onload = () => onSent && onSent(1)
+    xhr.onload = () => {
+      let body = {}
+      try { body = JSON.parse(xhr.responseText) } catch (e) {}
+      if (xhr.status === 401) { sessionStorage.clear(); go('/login') }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(body)
+      const err = new Error(typeof body.detail === 'string' ? body.detail : '요청을 처리하지 못했어요. 입력값을 확인해 주세요.')
+      err.status = xhr.status
+      reject(err)
+    }
+    xhr.onerror = () => reject(new Error('서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.'))
+    xhr.send(form)
+  }),
   removeManual: (id) => Api.call('/manuals/' + encodeURIComponent(id), { method: 'DELETE' }),
+  // 확인 중인 작업만 받기 전에 한 번 7일 연장. 응답은 GET /manuals/{id}와 같은 모양(expires·days_left·can_extend 포함).
+  extend: (id) => Api.call('/manuals/' + encodeURIComponent(id) + '/extend', { method: 'POST' }),
   review: (id, steps, revision, approve = false) =>
     Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve } }),
   generate: (id, data) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST', data }),
   courses: () => Api.call('/courses'),
   course: (id) => Api.call('/courses/' + encodeURIComponent(id)),
+  checks: (id) => Api.call('/courses/' + encodeURIComponent(id) + '/checks'),
   publish: (id) => Api.call('/courses/' + encodeURIComponent(id) + '/publish', { method: 'POST' }),
   packageUrl: (id) => '/api/courses/' + encodeURIComponent(id) + '/package',
   player: (id, kind) => `?course=${encodeURIComponent(id)}#/pkg/${kind}`,
@@ -74,6 +104,12 @@ function mockBanner(what) {
 // 서버(LIVE)에 아직 API가 없는 기능: 숨기지 않고 보여 주되 "서버 기능 없음" 표시를 붙인다(원인을 찾기 쉽게).
 function noApi(what) {
   return LIVE ? `<span class="badge orange no-api" title="서버에 이 기능의 API가 아직 없어요">서버 기능 없음: ${what}</span>` : ''
+}
+
+// 서버의 보관 정보(days_left·auto_delete) → "n일 뒤 자동 삭제" 문구. 하루 남으면 빨갛게.
+function leftLabel(m) {
+  if (!m || m.auto_delete === false) return '자동 삭제 꺼짐'
+  return m.days_left <= 1 ? '<b class="del-soon">내일 자동 삭제</b>' : `${m.days_left}일 뒤 자동 삭제`
 }
 
 // 날짜(초 단위) → 2026.12.16

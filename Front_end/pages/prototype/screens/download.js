@@ -34,18 +34,94 @@ function startCountdown() {
   }, 1000)
 }
 
+// 서버 연결(LIVE): GET /api/manuals/{id}의 expires·downloaded로 보관 기간을 보여 준다.
+// 받기는 GET /api/courses/{id}/package. 서버가 처음 받은 때를 기록하고 그때부터 7일 뒤 지운다.
+const downloadLive = { manual: null, error: '', busy: false, deleted: false }
+
+function liveCountdown() {
+  const el = document.getElementById('countdown')
+  if (!el || !el.dataset.end) return
+  const tick = () => {
+    if (!document.body.contains(el)) return clearInterval(timer)
+    const left = Math.max(0, Math.floor(Number(el.dataset.end) - Date.now() / 1000))
+    const d = Math.floor(left / 86400)
+    const h = String(Math.floor((left % 86400) / 3600)).padStart(2, '0')
+    const mi = String(Math.floor((left % 3600) / 60)).padStart(2, '0')
+    const s = String(left % 60).padStart(2, '0')
+    el.textContent = `${d}일 ${h}:${mi}:${s}`
+  }
+  const timer = setInterval(tick, 1000)
+  tick()
+}
+
+async function mountLiveDownload() {
+  const L = downloadLive
+  const home = document.getElementById('home')
+  const c = previewState.course
+  if (L.deleted && L.deleted === c?.manual) { if (home) home.onclick = () => { L.deleted = false }; return }
+  if (!c || c.manual !== Store.job?.id) return
+  if (!L.manual || L.manual.id !== c.manual) {
+    try { L.manual = await Api.manual(c.manual); L.error = '' } catch (err) { L.error = err.message }
+    return render()
+  }
+  liveCountdown()
+  // 받기를 누르면 서버가 받은 날을 기록하니, 잠시 뒤 다시 불러와 "다운로드했어요"로 바꾼다.
+  const refresh = () => setTimeout(async () => {
+    try { L.manual = await Api.manual(c.manual) } catch (err) { L.error = err.message }
+    if (location.hash.startsWith('#/download')) render()
+  }, 2500)
+  for (const id of ['download', 'again']) { const a = document.getElementById(id); if (a) a.addEventListener('click', refresh) }
+  const del = document.getElementById('delNow')
+  if (del) del.onclick = async () => {
+    if (!confirm('올린 지침서와 만든 결과물을 서버에서 지금 지울까요? 지운 뒤에는 되돌릴 수 없어요.')) return
+    L.busy = true; render()
+    try {
+      await Api.removeManual(c.manual)
+      L.deleted = c.manual; L.manual = null; L.error = ''; Store.job = null
+    } catch (err) { L.error = err.message }
+    L.busy = false; render()
+  }
+}
+
 Pages['/download'] = {
   title: '다운로드',
   render() {
     if (LIVE) {
       const c = previewState.course
+      const L = downloadLive
+      if (L.deleted && L.deleted === c?.manual) {
+        return `${header()}<main class="page narrow">${steps(4)}<div class="done-box"><div class="big-icon">✓</div>
+          <h1>서버에서 삭제했어요</h1><p class="sub">올린 지침서와 만든 결과물을 WI-Sync 서버에서 모두 지웠어요. 받은 파일은 회사에서 보관해 주세요.</p>
+          <a href="#/home" class="btn primary big" id="home">변환 작업으로</a></div></main>`
+      }
       if (!c || c.manual !== Store.job?.id || c.status !== 'published') return header() + '<a class="btn" href="#/preview">미리보기에서 게시 상태 확인</a>'
-      return `${header()}<main class="page narrow">${steps(3)}<h1>다운로드</h1>
-        <div class="card"><h2>${esc(c.process)} · ${esc(c.version)}</h2>
-        <p>ZIP 압축을 풀고 index.html을 열면 인터넷 없이 영상·미니게임·퀴즈를 사용할 수 있습니다.</p>
-        <p>학습 결과는 완료 화면에서 CSV로 내보내세요. 원본과 게시본은 사내 서버에 보관됩니다.</p>
-        <div class="bottom-btns"><a class="btn" href="#/preview">미리보기로</a><a class="btn" href="#/home">변환 작업으로</a>
-        <a class="btn primary" id="download" href="${Api.packageUrl(c.id)}" download>다운로드</a></div></div></main>`
+      const m = L.manual && L.manual.id === c.manual ? L.manual : null
+      const err = L.error ? `<div class="notice red small" role="alert">${esc(L.error)}</div>` : ''
+      const file = `<div class="card file-card"><span class="doc-icon">🗂️</span><div class="grow"><strong>${esc(c.process)} · ${esc(c.version)}</strong>
+        <div class="muted small">오프라인 HTML 묶음(ZIP) · 교육 영상 · 미니게임 · 퀴즈</div></div></div>`
+      if (!m) return `${header()}<main class="page narrow">${steps(3)}<h1>다운로드</h1>${err}${file}<p class="muted">보관 기간을 불러오는 중…</p></main>`
+      const left = `<b id="countdown" data-end="${m.expires}">${leftLabel(m)}</b>`
+      if (m.downloaded) {
+        return `${header()}<main class="page narrow">${steps(4)}${err}<div class="done-box"><div class="big-icon">✓</div>
+          <h1>다운로드했어요</h1><p class="sub">파일이 잘 열리는지 확인해 주세요. 처음 받은 날(${ymd(m.downloaded)})부터 7일 동안 여기서 다시 받을 수 있어요.</p>
+          <div class="card left">${file}
+            <div class="row-between"><span>원본 · 추출 데이터 · 결과물</span><span class="badge yellow">7일 뒤 자동 삭제</span></div>
+            <div class="notice orange small">⏱ ${left} 뒤 서버에서 자동으로 삭제돼요. 다시 받아도 기간은 늘지 않아요.</div>
+            <div class="bottom-btns"><a class="btn big" id="again" href="${Api.packageUrl(c.id)}" download>다시 받기</a>
+              <a href="#/home" class="btn primary big" id="home">변환 작업으로</a></div>
+            <button class="link" id="delNow"${L.busy ? ' disabled' : ''}>${L.busy ? '삭제 중…' : '지금 바로 삭제하기 (홈의 "삭제"와 같아요)'}</button>
+          </div></div></main>`
+      }
+      return `${header()}<main class="page narrow">${steps(3)}<h1>다운로드</h1>${err}
+        <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 받으면 받은 날부터 7일 동안 다시 받을 수 있고(다시 받아도 기간은 늘지 않아요), 그다음 서버에서 자동으로 지워져요.</p>
+        ${file}
+        <div class="card"><strong>받은 다음에는</strong><ol class="small">
+          <li>ZIP 압축을 풀고 <b>index.html</b>을 열면 인터넷 없이 영상·미니게임·퀴즈를 사용할 수 있어요.</li>
+          <li>같은 매뉴얼의 <b>구판 묶음은 지워</b> 주세요.</li>
+          <li>작업자가 <b>"학습 결과 내보내기"</b>로 저장한 CSV를 모아 <b>학습 결과</b> 메뉴에 올리면 표로 모아 봐요.</li></ol></div>
+        <div class="notice orange small">⏱ 다운로드하지 않으면 올린 날부터 7일, ${left} 뒤 자동으로 삭제돼요.</div>
+        <div class="bottom-btns"><a href="#/preview" class="btn big" id="back">‹ 뒤로 가기</a><a class="btn big" href="#/home" id="later">나중에 받기</a>
+          <a class="btn primary big" id="download" href="${Api.packageUrl(c.id)}" download>다운로드</a></div></main>`
     }
     const job = Store.job || { name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026-11-20' }
     const fileName = `${job.name}_${job.rev}_${(job.date || '2026-11-20').replace(/-/g, '')}개정_교육콘텐츠.zip`
@@ -54,7 +130,6 @@ Pages['/download'] = {
       return `
         ${header()}
         <main class="page narrow">
-          ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
           ${steps(4)}
           <div class="done-box">
             <div class="big-icon">✓</div>
@@ -73,7 +148,6 @@ Pages['/download'] = {
       return `
         ${header()}
         <main class="page narrow">
-          ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
           ${steps(4)}
           <div class="done-box">
             <div class="big-icon">✓</div>
@@ -95,7 +169,6 @@ Pages['/download'] = {
     return `
       ${header()}
       <main class="page narrow">
-        ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
         ${steps(3)}
         <h1>다운로드</h1>
         <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 받으면 받은 날부터 7일 동안 다시 받을 수 있고(다시 받아도 기간은 늘지 않아요), 그다음 서버에서 자동으로 지워져요. 받지 않으면 올린 날부터 7일 뒤 지워져요.</p>
@@ -124,9 +197,9 @@ Pages['/download'] = {
         <p class="hint">시제품: 진짜 zip 대신 예시 HTML 파일 하나를 내려받아요.</p>
       </main>`
   },
-  mount() {
+  async mount() {
     bindLogout()
-    if (LIVE) return
+    if (LIVE) return mountLiveDownload()
     const st = downloadState.step
     if (st === 'deleted') {
       document.getElementById('home').onclick = () => { downloadState.step = 'ready' }
