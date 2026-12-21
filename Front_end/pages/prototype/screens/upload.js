@@ -12,7 +12,7 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하 · 7일 안에 받지 않으면 자동 삭제${LIVE ? ' (서버 기능 없음)' : ''}</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하 · 7일 안에 받지 않으면 자동 삭제</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
@@ -27,7 +27,7 @@ Pages['/upload'] = {
               <div class="bar"><div id="bar" data-w="0%"></div></div>
               <p class="muted small" id="progressText"></p>
 ${`
-              <p class="muted small">${noApi('변환 진행 상태')} 창을 닫아도 변환은 계속돼요. 끝나면 홈 상태가 "확인할 항목 n개"로 바뀌어요.</p>
+              <p class="muted small">창을 닫아도 변환은 계속돼요. 끝나면 홈 상태가 "확인할 항목 n개"로 바뀌어요.</p>
               <a href="#/home" class="btn" id="waitHome">홈에서 기다리기</a>
               `}
             </div>
@@ -82,15 +82,20 @@ ${`
       $('error').textContent = ''
       $('submit').hidden = true
       $('progress').hidden = false
-      $('bar').style.width = '30%'
-      $('progressText').textContent = 'PDF 올리고 텍스트·표·작업 단계를 정리하는 중…'
+      $('bar').style.width = '0%'
+      $('progressText').textContent = 'PDF 올리는 중… 0%'
       const form = new FormData()
       form.append('process', $('name').value.trim())
       form.append('version', $('rev').value.trim())
       form.append('revision_date', $('date').value)
       form.append('file', picked)
       try {
-        const m = await Api.upload(form)
+        // 올리기는 실제 보낸 양(0~60%), 그 뒤는 서버가 정리를 마칠 때까지 기다린다(정리 단계별 진행은 서버가 알려 주지 않음)
+        const m = await Api.upload(form, (sent) => {
+          $('bar').style.width = Math.round(sent * 60) + '%'
+          $('progressText').textContent = sent < 1 ? `PDF 올리는 중… ${Math.round(sent * 100)}%` : '다 올렸어요. 서버에서 텍스트·표·작업 단계를 정리하는 중…'
+          if (sent >= 1) $('bar').classList.add('busy')
+        })
         $('bar').style.width = '100%'
         Store.job = { id: m.id, name: m.process, rev: m.version }
         reviewState = freshReview()

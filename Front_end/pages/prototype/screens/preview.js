@@ -1,8 +1,8 @@
 // CVT_PREVIEW_01 콘텐츠 미리보기: 자동으로 만든 영상·미니게임·퀴즈를 보고 자막을 고친다
 // 서버 연결 시(LIVE): 이 매뉴얼로 만든 가장 최근 강좌(GET /api/courses → /api/courses/{id})를 보여 준다.
-//   만드는 중이면 몇 초마다 다시 불러온다. 자막 고치기는 아직 저장 API가 없어 화면에서만 바뀐다.
+//   만드는 중이면 몇 초마다 다시 불러온다. 자동 점검은 GET /api/courses/{id}/checks, 재생 시간은 그 응답 또는 영상 정보로 보여 준다.
 function freshPreview() {
-  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false, confirmed: false, confirming: false, why: '' }
+  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false, confirmed: false, confirming: false, why: '', checks: null, seconds: null }
 }
 let previewState = freshPreview()
 
@@ -25,6 +25,24 @@ function previewData() {
 }
 const ITEM_STATUS = { ready: '완료', failed: '실패', generating: '만드는 중', pending: '대기' }
 
+// 재생 시간: 서버(ffprobe)가 알려 준 값, 없으면 영상 파일 정보에서 읽은 값
+function playTime(s) {
+  const sec = s.checks?.video_seconds ?? s.seconds
+  if (!sec) return s.course?.body?.items?.video?.status === 'ready' ? '재생 시간 확인 중…' : '영상 없음'
+  const m = Math.floor(sec / 60), r = Math.round(sec % 60)
+  return m ? `${m}분 ${r}초` : `${r}초`
+}
+
+// 서버 자동 점검 결과 카드
+function liveChecks(s) {
+  const c = s.checks
+  if (!c) return '<div class="card checks" id="checks"><h2>자동 점검</h2><p class="muted small">점검하는 중…</p></div>'
+  const bad = c.checks.filter((x) => !x.ok).length
+  return `<div class="card checks" id="checks">
+    <h2>자동 점검 ${c.passed ? '<span class="badge green">모두 통과</span>' : `<span class="badge orange">${bad}개 걸림</span>`}</h2>
+    <ul class="small check-list">${c.checks.map((x) => `<li class="${x.ok ? '' : 'bad'}">${x.ok ? '✓' : '⚠'} ${esc(x.label)}${x.detail ? ` · ${esc(x.detail)}` : ''}</li>`).join('')}</ul>
+    <p class="muted small">화면 넘침은 위 "교육 화면"에서 직접 열어 확인해 주세요.</p></div>`
+}
 Pages['/preview'] = {
   title: '미리보기',
   render() {
@@ -55,7 +73,7 @@ Pages['/preview'] = {
       body = `
         <div class="card">
           ${itemNote('video')}
-          <div class="row-between small"><strong>${esc(VIDEO_STEPS[s.scene]?.name || '')}</strong><span>${LIVE ? noApi('재생 시간') : '1분 12초'}</span></div>
+          <div class="row-between small"><strong>${esc(VIDEO_STEPS[s.scene]?.name || '')}</strong><span id="duration">${LIVE ? playTime(s) : '1분 12초'}</span></div>
           ${D.video
             ? `<video class="video" controls playsinline preload="metadata" src="${D.video}"></video>`
             : `<div class="video"><span class="marker">①</span><span class="muted">${LIVE ? '영상이 아직 없어요. 아래 장면별 자막만 먼저 보여 드려요.' : '영상 화면 (매뉴얼 그림 + 번호 표시 + 음성 해설)'}</span></div>`}
@@ -94,7 +112,7 @@ Pages['/preview'] = {
           <aside class="side-col">
             <div class="card">
               <h2>만든 자료</h2>
-              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">${VIDEO_STEPS.length}장면${LIVE ? ` · ${noApi('재생 시간')}` : ' · 1분 12초'}</span><a href="#/edit" class="link" data-edit="video">수정</a></div>
+              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">${VIDEO_STEPS.length}장면${LIVE ? ` · ${playTime(s)}` : ' · 1분 12초'}</span><a href="#/edit" class="link" data-edit="video">수정</a></div>
               <div class="row-between"><span>🎮 미니게임</span><span class="muted">순서 맞추기 ${GAMES.length}게임</span><a href="#/edit" class="link" data-edit="game">수정</a></div>
               <div class="row-between"><span>✎ 퀴즈</span><span class="muted">${QUIZ.length}문제</span><a href="#/edit" class="link" data-edit="quiz">수정</a></div>
             </div>
@@ -115,8 +133,7 @@ Pages['/preview'] = {
                 <button class="btn primary" type="button" data-media-render hidden>선택 자료로 영상 생성</button>
               </details>` : ''}
             <div class="grow"></div>
-            ${`<div class="card checks" id="checks">
-              ${LIVE ? '<p class="small">' + noApi('자동 점검') + ' 아래는 예시예요. 서버가 아직 점검 결과를 보내지 않아요.</p>' : ''}
+            ${LIVE ? liveChecks(s) : `<div class="card checks" id="checks">
               <h2>자동 점검 ${s.confirmed ? '<span class="badge green">모두 통과</span>' : '<span class="badge orange">1개 걸림</span>'}</h2>
               <ul class="small check-list">
                 <li>✓ 확인 항목 모두 처리 · 수치 항목 보류 없음</li>
@@ -146,6 +163,15 @@ Pages['/preview'] = {
         if (!s.course) return
       }
       bindStudioMedia(s.course)
+      const want = s.course.id + s.course.status
+      if (s.checkingFor !== want) {
+        s.checkingFor = want; s.checks = null
+        Api.checks(s.course.id).then((c) => { if (previewState === s && s.course?.id + s.course?.status === want) { s.checks = { ...c, id: want }; render() } })
+          .catch((err) => { s.checks = { id: want, passed: false, checks: [{ ok: false, label: '자동 점검을 불러오지 못했어요', detail: err.message }] }; render() })
+      }
+      const v = document.querySelector('video.video')
+      if (v) v.onerror = () => document.querySelectorAll('#duration').forEach((el) => (el.textContent = '재생 시간을 읽지 못했어요'))
+      if (v) v.onloadedmetadata = () => { if (!s.seconds && isFinite(v.duration)) { s.seconds = v.duration; document.querySelectorAll('#duration').forEach((el) => (el.textContent = playTime(s))) } }
     }
     document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { s.tab = b.dataset.tab; s.editing = false; render() }))
     document.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => { s.scene = Number(b.dataset.scene); s.editing = false; render() }))
@@ -164,7 +190,7 @@ Pages['/preview'] = {
     if (done) done.onclick = () => go('/download')
     const publish = document.getElementById('publish')
     if (publish) {
-      document.getElementById('publish-check').onchange = event => { publish.disabled = !event.target.checked }
+      document.getElementById('publish-check').onchange = event => { publish.disabled = !event.target.checked || !s.checks?.passed }
       publish.onclick = async () => {
         publish.disabled = true
         try {
