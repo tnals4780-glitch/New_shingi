@@ -106,7 +106,6 @@ Pages['/edit'] = {
     return `
       ${header()}
       <main class="page">
-        ${mockBanner('직접 수정 저장')}
         ${steps(s.tab === 'text' ? 1 : 2)}
         <div class="title-row">
           <div>
@@ -178,6 +177,8 @@ if (LIVE) {
               ${step.issues.length ? `<p class="notice orange">${step.issues.map(esc).join('<br>')}</p>
                 <label><input name="resolved" type="checkbox"> 원문과 대조해 확인 항목을 해결했습니다</label>` : ''}
               <button class="btn primary" type="submit">검토 저장</button>
+              <button class="btn" type="button" id="rebuild">승인하고 영상·퀴즈·게임 다시 만들기</button>
+              <p class="muted small">영상·퀴즈·게임은 승인한 작업 단계와 똑같이 만들어요. 내용을 바꾸려면 여기서 단계를 고친 뒤 다시 만들어 주세요.</p>
              </form>` : ''}
             <p id="edit-message" role="status">${esc(message)}</p>
           </section>
@@ -249,6 +250,21 @@ if (LIVE) {
       form.elements.locator.onchange = () => {
         document.getElementById('step-source').textContent =
           doc.sections.find(section => section.locator === form.elements.locator.value)?.text || ''
+      }
+      // 고친 단계를 저장·승인하고 콘텐츠를 새로 만든다 (민기 결정 2026-12-21: 직접 수정은 단계 고치고 다시 만들기)
+      document.getElementById('rebuild').onclick = async event => {
+        updateDraft()
+        event.target.disabled = true
+        try {
+          const saved = await Api.review(doc.id, draft.outline, doc.revision)
+          reviewState.doc = await Api.review(doc.id, saved.outline, saved.revision, true)
+          await Api.generate(doc.id)
+          previewState = freshPreview()
+          return go('/preview')
+        } catch (err) {
+          message = friendlyError(err.message)
+        }
+        if (location.hash === '#/edit') render()
       }
       form.onsubmit = async event => {
         event.preventDefault()
