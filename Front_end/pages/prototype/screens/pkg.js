@@ -4,7 +4,67 @@
 //   PKG_HOME_01 강좌 목록 → (처음이면 사전 평가) → PKG_VIDEO_01 교육 영상 → PKG_GAME_01 미니게임
 //   → PKG_QUIZ_01 퀴즈 → PKG_DONE_01 학습 완료 (퀴즈를 모두 맞혀야 다음 강좌가 열림)
 
+let lesson = window.trainingPackage
+let courseGames = lesson ? [{title: '작업 순서 맞추기', bars: lesson.bars}] : LIVE ? [] : GAMES
+let courseQuiz = lesson ? lesson.quiz : LIVE ? [] : QUIZ
+
+function resetLesson() {
+  lesson = null
+  courseGames = []
+  courseQuiz = []
+  pkgState = freshPkg()
+}
+
+async function listPublished() {
+  bindLogout()
+  const box = document.getElementById('published')
+  try {
+    const [rows, results] = await Promise.all([Api.courses(), Api.call('/results')])
+    if (!box.isConnected) return
+    const courses = rows.filter(c => c.status === 'published')
+    box.innerHTML = courses.map(c => `<button class="btn big" data-course="${esc(c.id)}">${esc(c.process)} · ${esc(c.version)}</button>`).join('') || '<p>게시된 강좌가 없습니다.</p>'
+    box.innerHTML += '<h2>최근 학습 기록</h2>' + results.slice(0,10).map(row =>
+      `<p>${esc(row.process)} · ${row.kind === 'quiz' ? '퀴즈' : '게임'} · ${row.score} / ${row.total}</p>`).join('')
+    box.querySelectorAll('[data-course]').forEach(button => {
+      button.onclick = async () => {
+        if (box.ariaBusy === 'true') return
+        box.ariaBusy = 'true'
+        try {
+          const c = await Api.course(button.dataset.course)
+          if (!box.isConnected) return
+          const cards = c.body.cards
+          lesson = {id:c.id, title:c.process, version:c.version, cards}
+          courseGames = [{title:'작업 순서 맞추기', bars:cards.map(card=>card.title)}]
+          courseQuiz = c.body.quiz.map(q=>({q:q.prompt, opts:q.choices}))
+          pkgState = freshPkg()
+          go('/pkg/video')
+        } catch (err) { box.textContent = err.message }
+        finally { box.ariaBusy = 'false' }
+      }
+    })
+  } catch (err) { box.textContent = err.message }
+}
+
+async function submitActivity(kind, answers) {
+  const button = document.getElementById('next')
+  const state = pkgState
+  button.disabled = true
+  try {
+    const result = await Api.call('/courses/' + encodeURIComponent(lesson.id) + '/results/' + kind,
+      {method:'POST', data:{answers}})
+    return state === pkgState && button.isConnected ? result : null
+  } catch (err) {
+    if (button.isConnected) {
+      button.disabled = false
+      document.getElementById('submit-error').textContent = err.message
+    }
+    return null
+  }
+}
+
 function freshPkg() {
+  if (lesson) return {watched:false, game:0, picks:[[]], gameScore:null,
+    quiz:{mode:'post', i:0, ans:[], list:null, warn:''}, firstScore:null, wrong:null}
   return {
     watched: false,
     game: 0, picks: [[0, 1, 2], [], []], // 게임별로 누른 바 순서 (예시: 1게임에 3개 눌러 둠)
@@ -15,19 +75,20 @@ function freshPkg() {
 }
 let pkgState = freshPkg()
 // 공용 기기에서도 기록이 섞이지 않게, 묶음을 처음 열면 학습자를 고르고 기록은 학습자별로 저장한다
-// 학습 기록은 매뉴얼+판+사번으로 나눠 저장한다. 사번이 같으면 같은 사람으로 본다
-let pkgLearner = { no: '2024001', name: '홍길동' }
-const PKG_LEARNERS = [{ no: '2024001', name: '홍길동' }, { no: '2024015', name: '이영희' }, { no: '2023102', name: '박철수' }]
-const PKG_INFO = { manual: '판넬 조립 작업지침서', rev: 'Rev.3', revised: '2026.11.20', made: '2026.12.18', missing: ['부스바 체결 5단계 · 커버 나사 조임 기준 (담당자 확인 중)'] }
+const PKG_INFO = lesson || LIVE ? null : { manual: '판넬 조립 작업지침서', rev: 'Rev.3', revised: '2026.11.20', made: '2026.12.18', missing: ['부스바 체결 5단계 · 커버 나사 조임 기준 (담당자 확인 중)'] }
+const PKG_LEARNERS = lesson || LIVE ? [] : [{ no: '2024001', name: '홍길동' }, { no: '2024015', name: '이영희' }, { no: '2023102', name: '박철수' }]
+let pkgLearner = PKG_LEARNERS[0] || null
 
 function pkgHeader(where) {
+  if (LIVE) return `<header class="topbar"><a class="logo" href="#/pkg">강좌 목록</a><span>${where}</span>
+    <div class="spacer"></div>${esc(Store.company.manager)} 님 ${themeToggle()}</header>`
   return `
     <header class="topbar">
-      <a href="#/pkg" class="logo">판넬 조립 교육</a>
+      <a href="#/pkg" class="logo">${lesson ? esc(lesson.title) : "판넬 조립 교육"}</a>
       <span class="where">${where}</span>
       <div class="spacer"></div>
       <span class="me">오프라인 · 이 기기에 저장</span>
-      <a href="#/pkg/who" class="learner" id="learner" title="학습자 바꾸기">${esc(pkgLearner.no)} ${esc(pkgLearner.name)} · 바꾸기</a>
+      <a href="#/pkg/who" class="learner" id="learner" title="학습자 바꾸기">${esc(pkgLearner?.no || '')} ${esc(pkgLearner?.name || '')} · 바꾸기</a>
       ${themeToggle()}
     </header>`
 }
@@ -43,7 +104,12 @@ function shuffled(arr) { // 바 순서 섞기 (항상 같은 순서로 섞어 �
 // 끝낸 강좌·잠긴 강좌는 얇은 한 줄, 지금 할 강좌 하나만 크게 펼쳐 "이어 보기"를 둔다.
 Pages['/pkg'] = {
   title: '강좌 목록',
+  mount() { if (LIVE) return listPublished() },
   render() {
+    if (LIVE) return `${header()}<main class="page narrow"><h1>게시된 강좌</h1><div class="card form" id="published">불러오는 중…</div></main>`
+    if (lesson) return `${pkgHeader('강좌 목록')}<main class="page worker">
+      <h1>${esc(lesson.title)}</h1><p>${esc(lesson.version)} · ${esc(lesson.date)}</p>
+      <a class="btn primary big" href="#/pkg/pretest">사전 평가 후 교육 시작</a></main>`
     const done = COURSES.filter((c) => c.state === 'done').length
     const row = (c, i) => {
       if (c.state === 'doing') {
@@ -90,10 +156,13 @@ Pages['/pkg/video'] = {
   title: '교육 영상',
   render() {
     const s = pkgState
+    if (lesson) return `${pkgHeader('교육 영상')}<main class="page worker">${learnSteps(0)}
+      <video id="player" controls playsinline width="100%" src="${LIVE ? Api.videoUrl(lesson.id) : 'lesson.mp4'}"></video>
+      <button class="btn primary" id="next" ${s.watched?'':'disabled'}>미니게임으로</button></main>`
     const fill = s.watched ? 100 : 55
     const ticks = [20, 40, 60, 80]
     return `
-      ${pkgHeader('부스바 체결')}
+      ${pkgHeader(lesson ? esc(lesson.version) : '부스바 체결')}
       <main class="page worker">
         ${learnSteps(0)}
         <div class="course">
@@ -123,6 +192,12 @@ Pages['/pkg/video'] = {
   },
   mount() {
     const s = pkgState
+    if (lesson) {
+      const next = document.getElementById('next')
+      document.getElementById('player').onended = () => { s.watched = true; next.disabled = false }
+      next.onclick = () => go('/pkg/game')
+      return
+    }
     document.getElementById('player').onclick = () => { s.watched = true; render() }
     document.getElementById('replay').onclick = () => { s.watched = false; render() }
     document.getElementById('next').onclick = () => go('/pkg/game')
@@ -134,25 +209,26 @@ Pages['/pkg/game'] = {
   title: '미니게임',
   render() {
     const s = pkgState
-    const g = GAMES[s.game]
+    const g = courseGames[s.game]
     const picks = s.picks[s.game]
-    const last = s.game === GAMES.length - 1
+    const last = s.game === courseGames.length - 1
     return `
-      ${pkgHeader('부스바 체결')}
+      ${pkgHeader(lesson ? esc(lesson.version) : '부스바 체결')}
       <main class="page worker">
         ${learnSteps(1)}
         <div class="title-row">
           <div><h1>${s.game + 1}게임 · ${g.title}</h1><p class="sub">작업 순서대로 눌러 주세요. 잘못 눌렀으면 다시 누르면 취소돼요.</p></div>
-          <div class="dots">${GAMES.map((_, i) => `<button class="${i === s.game ? 'now' : s.picks[i].length === GAMES[i].bars.length ? 'done' : ''}" data-g="${i}" aria-label="${i + 1}게임"></button>`).join('')}<span class="small">${s.game + 1} / ${GAMES.length}게임</span></div>
+          <div class="dots">${courseGames.map((_, i) => `<button class="${i === s.game ? 'now' : s.picks[i].length === courseGames[i].bars.length ? 'done' : ''}" data-g="${i}" aria-label="${i + 1}게임"></button>`).join('')}<span class="small">${s.game + 1} / ${courseGames.length}게임</span></div>
         </div>
         <div class="bars">
           ${shuffled(g.bars).map(([b, i]) => {
             const n = picks.indexOf(i)
-            return `<button class="game-card ${n >= 0 ? 'picked' : ''}" data-b="${i}">${ph('작업 사진', 'mini')}<span class="grow">${b}</span>${n >= 0 ? `<span class="num">${n + 1}</span>` : '<span class="num empty"></span>'}</button>`
+            return `<button class="game-card ${n >= 0 ? 'picked' : ''}" data-b="${i}">${lesson ? '' : ph('작업 사진', 'mini')}<span class="grow">${esc(b)}</span>${n >= 0 ? `<span class="num">${n + 1}</span>` : '<span class="num empty"></span>'}</button>`
           }).join('')}
         </div>
         ${s.warn ? `<div class="notice orange small">${s.warn}</div>` : ''}
         <div class="bottom-btns">
+          <span role="alert" id="submit-error"></span>
           <button class="btn big" id="prev" ${s.game === 0 ? 'disabled' : ''}>‹ 이전 게임</button>
           <button class="btn primary big" id="next">${last ? '제출하기' : '다음 게임 ›'}</button>
         </div>
@@ -171,11 +247,15 @@ Pages['/pkg/game'] = {
       render()
     }))
     document.getElementById('prev').onclick = () => { s.game -= 1; render() }
-    document.getElementById('next').onclick = () => {
-      if (s.game < GAMES.length - 1) { s.game += 1; return render() }
-      const empty = GAMES.map((g, i) => (s.picks[i].length < g.bars.length ? i + 1 : 0)).filter(Boolean)
+    document.getElementById('next').onclick = async () => {
+      if (s.game < courseGames.length - 1) { s.game += 1; return render() }
+      const empty = courseGames.map((g, i) => (s.picks[i].length < g.bars.length ? i + 1 : 0)).filter(Boolean)
       if (empty.length) { s.warn = `${empty.join(', ')}게임에 번호를 다 붙이지 않았어요.`; return render() }
-      s.gameScore = GAMES.filter((g, i) => s.picks[i].every((v, k) => v === k)).length
+      if (LIVE) {
+        const result = await submitActivity('game', s.picks[0].map(i => lesson.cards[i].id))
+        if (!result) return
+        s.gameScore = Number(result.score === result.total)
+      } else s.gameScore = courseGames.filter((g, i) => s.picks[i].every((v, k) => v === k)).length
       s.quiz = { mode: 'post', i: 0, ans: [], list: null, warn: '' }
       go('/pkg/quiz')
     }
@@ -188,23 +268,24 @@ Pages['/pkg/quiz'] = {
   render() {
     const s = pkgState
     const qz = s.quiz
-    const list = qz.list || QUIZ.map((_, i) => i) // 다시 풀기면 틀린 문제만
-    const q = (qz.mode === 'retry' ? RETRY_QUIZ : QUIZ)[list[qz.i]] // 다시 풀기는 같은 단계의 다른 문제
+    const list = qz.list || courseQuiz.map((_, i) => i) // 다시 풀기면 틀린 문제만
+    const q = (!LIVE && !lesson && qz.mode === 'retry' ? RETRY_QUIZ : courseQuiz)[list[qz.i]]
     const last = qz.i === list.length - 1
     const title = qz.mode === 'pre' ? '사전 평가' : qz.mode === 'retry' ? '틀린 문제 다시 풀기 (같은 단계 다른 문제)' : '퀴즈'
     return `
-      ${pkgHeader('부스바 체결')}
+      ${pkgHeader(lesson ? esc(lesson.version) : '부스바 체결')}
       <main class="page worker">
         ${qz.mode === 'pre' ? '<div class="learn-steps"><span class="now">사전 평가</span></div>' : learnSteps(2)}
         <div class="quiz card">
           <div class="row-between"><strong>${title}</strong>
             <div class="dots">${list.map((_, k) => `<button class="${k === qz.i ? 'now' : qz.ans[k] ? 'done' : ''}" data-k="${k}" aria-label="${k + 1}번 문제"></button>`).join('')}<span class="small">${qz.i + 1} / ${list.length}</span></div>
           </div>
-          <h2 class="q">${qz.i + 1}. ${q.q}</h2>
-          <div class="options">${q.opts.map((o) => `<button class="option ${qz.ans[qz.i] === o ? 'sel' : ''}" data-o="${o}">${o}</button>`).join('')}</div>
+          <h2 class="q">${qz.i + 1}. ${esc(q.q)}</h2>
+          <div class="options">${(qz.mode === 'retry' ? [...q.opts].reverse() : q.opts).map((o) => `<button class="option ${qz.ans[qz.i] === o ? 'sel' : ''}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
           ${qz.warn ? `<div class="notice orange small">${qz.warn}</div>` : ''}
         </div>
         <div class="bottom-btns">
+          <span role="alert" id="submit-error"></span>
           <button class="btn big" id="prev" ${qz.i === 0 ? 'disabled' : ''}>‹ 이전 문제</button>
           <button class="btn primary big" id="next">${last ? '제출하기' : '다음 문제 ›'}</button>
         </div>
@@ -214,19 +295,28 @@ Pages['/pkg/quiz'] = {
   mount() {
     const s = pkgState
     const qz = s.quiz
-    const list = qz.list || QUIZ.map((_, i) => i)
+    const list = qz.list || courseQuiz.map((_, i) => i)
     document.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { qz.i = Number(b.dataset.k); qz.warn = ''; render() }))
     document.querySelectorAll('[data-o]').forEach((b) => (b.onclick = () => { qz.ans[qz.i] = b.dataset.o; render() }))
     document.getElementById('prev').onclick = () => { qz.i -= 1; qz.warn = ''; render() }
-    document.getElementById('next').onclick = () => {
+    document.getElementById('next').onclick = async () => {
       if (qz.i < list.length - 1) { qz.i += 1; qz.warn = ''; return render() }
       const empty = list.map((_, k) => (qz.ans[k] ? 0 : k + 1)).filter(Boolean)
       if (empty.length) { qz.warn = `${empty.join(', ')}번 문제를 아직 풀지 않았어요.`; return render() }
-      if (qz.mode === 'pre') { s.watched = false; return go('/pkg/video') } // 사전 평가는 점수만 기록
-      const bank = qz.mode === 'retry' ? RETRY_QUIZ : QUIZ
+      if (qz.mode === 'pre') { s.pre = courseQuiz.filter((q,i) => q.a === qz.ans[i]).length; s.watched = false; return go('/pkg/video') } // 사전 평가는 점수만 기록
+      if (LIVE) {
+        const answers = s.answers ? [...s.answers] : []
+        list.forEach((qi,k) => { answers[qi] = courseQuiz[qi].opts.indexOf(qz.ans[k]) })
+        const result = await submitActivity('quiz', answers)
+        if (!result) return
+        s.answers = answers
+        result.details.forEach((detail,i) => Object.assign(courseQuiz[i],
+          {a:detail.expected, why:detail.explanation, step:detail.step + '단계'}))
+      }
+      const bank = !LIVE && !lesson && qz.mode === 'retry' ? RETRY_QUIZ : courseQuiz
+      if (qz.mode === 'retry') s.retries = (s.retries || 0) + 1
       const wrong = list.filter((qi, k) => bank[qi].a !== qz.ans[k])
-      if (qz.mode === 'retry') s.retries += 1
-      if (s.firstScore === null) s.firstScore = QUIZ.length - wrong.length // 점수는 첫 제출 기준
+      if (s.firstScore === null) s.firstScore = courseQuiz.length - wrong.length // 점수는 첫 제출 기준
       s.wrong = wrong
       go('/pkg/done')
     }
@@ -253,29 +343,29 @@ Pages['/pkg/done'] = {
     const game = s.gameScore ?? 2
     const pass = wrong.length === 0
     return `
-      ${pkgHeader('부스바 체결')}
+      ${pkgHeader(lesson ? esc(lesson.version) : '부스바 체결')}
       <main class="page worker">
         <div class="done-head">
           <div class="big-icon ${pass ? '' : 'warn'}">${pass ? '✓' : '!'}</div>
-          <div><h1>${pass ? '부스바 체결을 마쳤어요' : `틀린 문제 ${wrong.length}개만 다시 풀면 끝나요`}</h1>
-          <p class="sub">${pass ? '다음 강좌가 열렸어요.' : '퀴즈를 모두 맞혀야 다음 강좌가 열려요.'}</p></div>
+          <div><h1>${pass ? '교육을 마쳤어요' : `틀린 문제 ${wrong.length}개만 다시 풀면 끝나요`}</h1>
+          <p class="sub">${pass ? (LIVE ? '강좌 목록으로 돌아갈 수 있습니다.' : '결과를 CSV로 저장하세요.') : '틀린 문제를 다시 확인해 주세요.'}</p></div>
         </div>
         <div class="result-cards">
-          <div class="card"><span class="muted small">미니게임 (참고)</span><strong class="huge">${game} / ${GAMES.length}</strong><span class="small">게임 맞힘</span></div>
-          <div class="card"><span class="muted small">퀴즈 (첫 제출 점수)</span><strong class="huge">${first} / ${QUIZ.length}</strong>
+          <div class="card"><span class="muted small">미니게임 (참고)</span><strong class="huge">${game} / ${courseGames.length}</strong><span class="small">게임 맞힘</span></div>
+          <div class="card"><span class="muted small">퀴즈 (첫 제출 점수)</span><strong class="huge">${first} / ${courseQuiz.length}</strong>
             <button class="link left" id="why">${pass ? '해설 보기 ▾' : '관련 영상 구간 보기 ▾'}</button>
             <div id="whyBox" hidden>${pass
-              ? QUIZ.map((q, i) => `<p class="small">✓ ${i + 1}. ${q.q} → <b>${q.a}</b><br><span class="muted">${q.why} · 영상 ${q.step} 다시 보기</span></p>`).join('')
-              : wrong.map((i) => `<p class="small">✕ ${i + 1}. ${QUIZ[i].q}<br><span class="muted">영상 ${QUIZ[i].step} 다시 보기 · 정답·해설은 모두 맞힌 뒤 보여요</span></p>`).join('')}</div>
+              ? courseQuiz.map((q, i) => `<p class="small">✓ ${i + 1}. ${esc(q.q)} → <b>${esc(q.a)}</b><br><span class="muted">${esc(q.why)} · 영상 ${esc(q.step)} 다시 보기</span></p>`).join('')
+              : wrong.map((i) => `<p class="small">✕ ${i + 1}. ${esc(courseQuiz[i].q)}<br><span class="muted">영상 ${esc(courseQuiz[i].step)} 다시 보기 · 정답·해설은 모두 맞힌 뒤 보여요</span></p>`).join('')}</div>
           </div>
         </div>
-        <div class="card">
+        ${lesson ? '' : `<div class="card">
           <strong>꼭 기억할 것</strong>
           <ol class="small"><li>M10 볼트는 토크 렌치로 40 N·m</li><li>①번 볼트부터 대각선 순서로 조이기</li><li>조인 볼트는 다시 조이지 않고 마킹</li></ol>
-        </div>
+        </div>`}
         <div class="bottom-btns">
           ${pass ? '' : `<button class="btn big" id="retry">틀린 문제 다시 풀기 (${wrong.length}개)</button>`}
-          <button class="btn primary big" id="nextCourse" ${pass ? '' : 'disabled'}>${pass ? '다음 강좌: 접지선 연결 ›' : '🔒 다음 강좌'}</button>
+          <button class="btn primary big" id="nextCourse" ${pass ? '' : 'disabled'}>${pass ? '강좌 목록 ›' : '🔒 강좌 목록'}</button>
         </div>
         <div class="export-row"><button class="btn" id="export">학습 결과 내보내기 (CSV)</button><span class="muted small">사번·이름·매뉴얼·판·강좌·사전/사후 점수·다시 푼 횟수·완료 일시를 파일로 저장해 담당자에게 내요.</span></div>
         ${pass ? '' : '<p class="hint center">퀴즈를 모두 맞히면 다음 강좌 버튼이 켜져요.</p>'}
@@ -292,8 +382,13 @@ Pages['/pkg/done'] = {
       go('/pkg/quiz')
     }
     document.getElementById('nextCourse').onclick = () => { pkgState = freshPkg(); go('/pkg') }
+    if (LIVE) { document.querySelector('.export-row').remove(); return }
     document.getElementById('export').onclick = () => {
-      const csv = '\ufeff사번,이름,매뉴얼,판,강좌,사전 평가,사후 첫 점수,다시 푼 횟수,완료,완료 일시,기기\n' + `${pkgLearner.no},${pkgLearner.name},${PKG_INFO.manual},${PKG_INFO.rev},부스바 체결,3/5,${s.firstScore ?? 4}/5,${s.retries},${(s.wrong || [3]).length ? '아니오' : '예'},${new Date().toLocaleString('ko-KR')},${navigator.platform}\n`
+      const cell = value => '"' + String(value).replace(/^[\s=+@-]/, "'$&").replaceAll('"','""') + '"'
+      const csv = '\ufeff사번,이름,매뉴얼,판,강좌,사전 평가,사후 첫 점수,다시 푼 횟수,완료,완료 일시,기기\n' +
+        [pkgLearner?.no, pkgLearner?.name, lesson?.title || PKG_INFO?.manual, lesson?.version || PKG_INFO?.rev,
+         lesson?.title || '부스바 체결', `${s.pre ?? '-'}/${courseQuiz.length}`, `${s.firstScore ?? '-'}/${courseQuiz.length}`,
+         s.retries || 0, wrong.length ? '아니오' : '예', new Date().toISOString(), navigator.platform].map(value => cell(value ?? '')).join(',') + '\n'
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'wisync_learning_result.csv'
       document.body.appendChild(a); a.click(); a.remove()
     }
@@ -309,7 +404,7 @@ Pages['/pkg/who'] = {
       <main class="page worker narrow">
         <h1>누가 배우나요?</h1>
         <p class="sub">사번과 이름으로 기록을 나눠요. 고르면 그 사람의 기록으로 이어서 배워요.</p>
-        <div class="who-list">${PKG_LEARNERS.map((n, i) => `<button class="option ${n.no === pkgLearner.no ? 'sel' : ''}" data-n="${i}">${esc(n.no)} · ${esc(n.name)}</button>`).join('')}</div>
+        <div class="who-list">${PKG_LEARNERS.map((n, i) => `<button class="option ${n.no === pkgLearner?.no ? 'sel' : ''}" data-n="${i}">${esc(n.no)} · ${esc(n.name)}</button>`).join('')}</div>
         <strong class="small">새 학습자</strong>
         <div class="two"><label>사번 (필수)<input id="newNo" placeholder="예: 2024001" inputmode="numeric" /></label><label>이름 (필수)<input id="newName" placeholder="홍길동" /></label></div>
         <div class="error" id="error"></div>
@@ -317,14 +412,27 @@ Pages['/pkg/who'] = {
       </main>`
   },
   mount() {
-    document.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { pkgLearner = PKG_LEARNERS[Number(b.dataset.n)]; render() }))
+    let selected = pkgLearner
+    document.querySelectorAll('[data-n]').forEach((button) => {
+      button.onclick = () => {
+        selected = PKG_LEARNERS[Number(button.dataset.n)]
+        document.querySelectorAll('[data-n]').forEach((option) => option.classList.toggle('sel', option === button))
+      }
+    })
     document.getElementById('go').onclick = () => {
       const no = document.getElementById('newNo').value.trim(), name = document.getElementById('newName').value.trim()
       if (no || name) {
         if (!no || !name) return (document.getElementById('error').textContent = '사번과 이름을 모두 넣어 주세요.')
         const old = PKG_LEARNERS.find((x) => x.no === no)
-        pkgLearner = old || { no, name }; if (!old) PKG_LEARNERS.push(pkgLearner)
+        selected = old || { no, name }
+        if (!old) PKG_LEARNERS.push(selected)
       }
+      if (!selected) {
+        document.getElementById('error').textContent = '학습자를 선택해 주세요.'
+        return
+      }
+      if (pkgLearner?.no !== selected.no) pkgState = freshPkg()
+      pkgLearner = selected
       go('/pkg')
     }
   },

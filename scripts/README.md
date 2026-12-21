@@ -1,5 +1,7 @@
 # Windows 팀원용 로컬 AI 설치
 
+설치가 끝난 Windows PC에서는 프로젝트 루트의 [Start-WI-Sync.bat](../Start-WI-Sync.bat)를 더블클릭하면 로컬 서버가 시작되고 [39판 로그인 화면](http://127.0.0.1:8765/assets/pages/prototype/index.html#/login)이 열립니다. 이 실행 경로에서는 음성 합성을 끄고 자막이 있는 무음 영상을 만듭니다. 처음 만든 관리자 계정의 암호는 이후 실행에서 변경되지 않습니다. 서버를 종료하려면 실행 창에서 Ctrl+C를 누릅니다.
+
 각 팀원 PC에서 Qwen3 4B를 실행합니다. 다른 팀원의 PC나 API 키는 필요하지 않습니다. 첫 설치는 인터넷과 모델 저장 공간 약 2.5GB 외에 Python, Ollama, 가상환경을 설치할 여유 공간이 필요합니다.
 
 ## 처음 한 번

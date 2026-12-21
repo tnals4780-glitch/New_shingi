@@ -100,7 +100,7 @@ Pages['/preview'] = {
             </div>
             ${LIVE ? `<div class="card"><h2>교육 화면</h2>${playLinks || '<p>생성된 콘텐츠가 여기에 표시됩니다.</p>'}
               ${publishable ? '<label><input id="publish-check" type="checkbox"> 영상·미니게임·퀴즈를 원문과 대조했습니다.</label><button class="btn primary" id="publish" type="button" disabled>승인하고 게시</button>' : ''}
-              ${s.course.status === 'published' ? '<p>게시됨</p>' : ''}</div>` : `<div class="card">
+              ${s.course.status === 'published' ? '<p>게시됨</p><a href="#/download" class="btn">교육 패키지 다운로드</a>' : ''}</div>` : `<div class="card">
               <h2>받게 될 파일</h2>
               <p class="small">오프라인 HTML 묶음(zip) 하나. 사내 PC·태블릿에서 인터넷 없이 열 수 있어요.</p>
               <a href="#/pkg" class="link">작업자 화면으로 열어 보기 ›</a>

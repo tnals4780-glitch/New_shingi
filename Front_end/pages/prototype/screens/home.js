@@ -12,8 +12,8 @@ Pages['/home'] = {
     const next = { failed: '/upload', makefail: '/home', review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
     const tone = { waiting: 'blue', making: 'blue', converting: 'blue', failed: 'red', makefail: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
     const btn = { failed: '다시 올리기', makefail: '다시 만들기', review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
-    const jobs = SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id)).map((j) => homeState.remade.includes(j.id) ? { ...j, status: 'making', label: '생성 중 · 다시 만드는 중', note: '실패한 장면만 다시 만들어요' } : j)
-    const unverified = (Store.company || {}).verified === false
+    const jobs = LIVE ? [] : SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id)).map((j) => homeState.remade.includes(j.id) ? { ...j, status: 'making', label: '생성 중 · 다시 만드는 중', note: '실패한 장면만 다시 만들어요' } : j)
+    const unverified = !LIVE && (Store.company || {}).verified === false
     const leftText = (j) => { const d = j.left + (homeState.extended.includes(j.id) ? 7 : 0); return d <= 1 ? '<b class="del-soon">내일 자동 삭제</b>' : `${d}일 뒤 자동 삭제` }
     const ask = LIVE ? homeState.liveAsk : SAMPLE_JOBS.find((j) => j.id === homeState.asking)
     return `
@@ -22,7 +22,7 @@ Pages['/home'] = {
         <div class="title-row">
           <div>
             <h1>변환 작업</h1>
-            <p class="sub">${LIVE ? '작업지침서를 올리고 검수해 교육 영상·미니게임·퀴즈를 만드세요.' : '작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.'}</p>
+            <p class="sub">작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.</p>
           </div>
           ${unverified ? '<span class="btn primary big" aria-disabled="true" id="newLocked">🔒 새 매뉴얼 변환</span>' : '<a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>'}
         </div>
@@ -92,11 +92,11 @@ Pages['/home'] = {
       const rows = await Api.manuals()
       if (!document.body.contains(box)) return
       box.innerHTML = rows.length ? rows.map((m) => {
-        const st = MANUAL_STATUS[m.status] || { label: m.status, tone: 'gray', next: '/review', btn: '열기' }
+        const st = MANUAL_STATUS[m.status] || { label: esc(m.status), tone: 'gray', next: '/review', btn: '열기' }
         return `
           <li class="list-row">
             <span class="doc-icon">📄</span>
-            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">자동 삭제 날짜 없음</span></div></div>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">자동 삭제 날짜 없음</span></div></div>
             <span class="badge ${st.tone}">${st.label}</span>
             <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
             <button class="link ext-live" data-ext="${esc(m.id)}">7일 연장</button>

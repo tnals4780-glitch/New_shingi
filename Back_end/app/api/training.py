@@ -1,4 +1,5 @@
 import io
+from datetime import date
 import os
 import secrets
 import sqlite3
@@ -15,6 +16,7 @@ from PIL import Image, ImageOps
 from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
 from database.db.training import dump
+from Back_end.app.training.package import package
 from Back_end.app.documents.manuals import ROOT, upload as register_manual
 from Back_end.app.reviews.manuals import review as review_manual
 from Back_end.app.documents.analysis_files import approved_analysis_path
@@ -157,7 +159,7 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
 
 @routes.get('/manuals')
 def manuals(user=Depends(admin), training=Depends(service)):
-    return training.repo.many('SELECT id, family, process, version, filename, status, mode, created FROM manuals ORDER BY created DESC')
+    return training.repo.many('SELECT id, family, process, version, filename, status, mode, created, revision_date FROM manuals ORDER BY created DESC')
 
 
 @routes.post('/manuals/sample', status_code=201)
@@ -169,14 +171,15 @@ def sample(user=Depends(admin), training=Depends(service)):
 
 @routes.post('/manuals', status_code=201)
 def upload(process: str = Form(max_length=100), version: str = Form(max_length=60),
-           previous: str = Form(default='', max_length=32), file: UploadFile = File(),
+           revision_date: date | None = Form(None), previous: str = Form(default='', max_length=32), file: UploadFile = File(),
            user=Depends(admin), training=Depends(service)):
     data = file.file.read(MAX_FILE + 1)
     if not (0 < len(data) <= MAX_FILE and process.strip() and version.strip()):
         raise InputError('공정·개정 번호를 입력하고 50 MB 이하의 지침서 파일을 선택해 주세요.')
     filename = Path((file.filename or 'manual').replace('\\', '/')).name[:180]
     try:
-        key = register_manual(training.repo, training.files, training.model, process.strip(), version.strip(), filename, data, previous or None, vision=training.vision)
+        key = register_manual(training.repo, training.files, training.model, process.strip(), version.strip(), filename, data, previous or None,
+                              vision=training.vision, revision_date=revision_date.isoformat() if revision_date else None)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     return public_manual(require_manual(training, key), training.files)
@@ -318,6 +321,14 @@ def video(key: str, user=Depends(identity), training=Depends(service)):
     if course['status'] not in {'review', 'published', 'stale', 'generating'} or not path.is_file():
         raise HTTPException(404, '재생할 영상이 없습니다.')
     return FileResponse(path, media_type='video/mp4')
+
+
+@routes.get('/courses/{key}/package')
+def download_package(key: str, user=Depends(admin), training=Depends(service)):
+    course = require_course(training, key, user)
+    manual = require_manual(training, course['manual'])
+    video_path = training.files / course['body'].get('video_asset', course['id']) / 'lesson.mp4'
+    return package(course, video_path, manual['revision_date'])
 
 
 @routes.post('/courses/{key}/publish')
