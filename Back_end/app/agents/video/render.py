@@ -85,6 +85,8 @@ def render_video(files, course, manual, scenes, settings, *, media=None, windows
     voice = 'configured' if piper and model else ('windows-ko' if use_windows else 'demo-en')
     if all(media.get(item['id'], {}).get('voice') for item in scenes):
         voice = 'recorded'
+    if os.getenv('WISYNC_ENABLE_VOICE') != '1':
+        voice = 'silent'
     if voice == 'demo-en' and manual['mode'] != 'demo':
         raise InputError('실제 콘텐츠를 생성하려면 승인된 로컬 TTS와 음성 모델을 설정해 주세요.')
     for item in scenes:
@@ -98,31 +100,38 @@ def render_video(files, course, manual, scenes, settings, *, media=None, windows
             ('direction', '방향'), ('caution', '주의')) if item[field] and item[field] not in item['detail']]
         display = '\n'.join([item['detail']] + [f'{label}: {value}' for label, value in extra])
         lines = line_wrap(wrap, display, fonts[1], 440 if source else 840)
-        if selected.get('voice') and len(lines) > 8:
+        if voice != 'silent' and selected.get('voice') and len(lines) > 8:
             raise InputError('녹음된 음성은 한 화면에 맞는 자막만 지원합니다. 장면을 나누거나 자동 음성을 사용하세요.')
         for start in range(0, len(lines), 8):
             page = start // 8
             part = lines[start:start+8]
             scene_art(folder, {**item, 'origin': selected.get('origin')}, item['id'], page, part, source, fonts, THEMES[theme])
             voice_text = (item['title'] + '. ' if page == 0 else '') + ' '.join(part)
-            if selected.get('voice'):
+            if voice == 'silent':
+                # Leave time to read each page without starting a speech engine.
+                duration = max(4, len(voice_text) / 6)
+                audio_args = ['-an', '-t', str(duration)]
+            else:
+                audio_args = ['-i', 'speech.wav', '-af', 'apad=pad_dur=0.6', '-shortest',
+                              '-c:a', 'aac', '-ar', '48000', '-ac', '1']
+            if voice != 'silent' and selected.get('voice'):
                 copyfile(selected['voice'], folder / 'speech.wav')
             elif voice == 'windows-ko':
                 try:
                     speech(folder / 'speech.wav', voice_text)
                 except (OSError, subprocess.SubprocessError):
                     raise InputError('Windows 한국어 음성 합성에 실패했습니다. 한국어 음성 설치를 확인하세요.') from None
-            else:
+            elif voice != 'silent':
                 synthesize(folder, voice_text, item['id'], settings, run)
             segment = f'segment-{len(segments):03d}.mp4'
             run([ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-loop', '1', '-framerate', '12',
-                 '-i', 'frame.png', '-i', 'speech.wav', '-af', 'apad=pad_dur=0.6', '-shortest',
+                 '-i', 'frame.png', *audio_args,
                  '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-pix_fmt', 'yuv420p',
-                 '-c:a', 'aac', '-ar', '48000', '-ac', '1', segment], folder)
+                 segment], folder)
             segments.append(segment)
     (folder / 'concat.txt').write_text(''.join(f"file '{segment}'\n" for segment in segments), encoding='utf-8')
     run([ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '1',
          '-i', 'concat.txt', '-c', 'copy', '-movflags', '+faststart', 'lesson.mp4'], folder)
     for name in [*segments, 'frame.png', 'speech.txt', 'speech.wav', 'concat.txt']:
         (folder / name).unlink(missing_ok=True)
-    return 'mixed' if voice != 'recorded' and any(x.get('voice') for x in media.values()) else voice
+    return 'mixed' if voice not in ('recorded', 'silent') and any(x.get('voice') for x in media.values()) else voice

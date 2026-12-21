@@ -3,6 +3,7 @@ let pwfindState = { sent: '' }
 Pages['/pwfind'] = {
   title: '비밀번호 찾기',
   render() {
+    if (LIVE) return '<main class="page narrow"><h1>비밀번호 찾기</h1><p>사내 관리자에게 계정 복구를 요청해 주세요.</p><a class="btn" href="#/login">로그인</a></main>'
     const sent = pwfindState.sent
     return `
       <main class="login">
@@ -22,6 +23,7 @@ Pages['/pwfind'] = {
       </main>`
   },
   mount() {
+    if (LIVE) return
     const $ = (id) => document.getElementById(id)
     $('form').onsubmit = (e) => {
       e.preventDefault()
@@ -39,6 +41,7 @@ Pages['/me'] = {
   title: '내 정보',
   render() {
     const c = Store.company || { manager: '김OO', email: 'kim@example.com' }
+    if (LIVE) return `${header()}<main class="page narrow"><h1>내 정보</h1><p id="session" role="status">불러오는 중…</p></main>`
     const jobs = SAMPLE_JOBS.length
     return `
       ${header()}
@@ -84,6 +87,12 @@ Pages['/me'] = {
   },
   mount() {
     bindLogout()
+    if (LIVE) {
+      const target = document.getElementById('session')
+      Api.call('/session').then(me => { target.textContent = me.username + ' · ' + me.role })
+        .catch(err => { target.textContent = err.message })
+      return
+    }
     const $ = (id) => document.getElementById(id)
     const re = () => { document.getElementById('app').innerHTML = Pages['/me'].render(); Pages['/me'].mount() }
     $('pwSave').onclick = () => {

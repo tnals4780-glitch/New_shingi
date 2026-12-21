@@ -2,6 +2,10 @@
 
 // ── 다크 모드 (화면 테마 전환) ──────────────────────────────
 // 처음에는 기기 설정(밝게/어둡게)을 따르고, 사용자가 버튼을 누르면 그 선택을 이 브라우저에 기억한다.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
 const THEME_KEY = 'wisync-theme'
 let chosenTheme = null // 저장소를 못 쓰는 환경에서도 이번 화면에서는 고른 값이 유지되게
 function currentTheme() {
@@ -39,7 +43,7 @@ function header() {
   return `
     <header class="topbar">
       <a href="#/home" class="logo">WI-Sync</a>
-      ${c.name ? `<span class="role">${c.name}</span>` : ''}
+      ${c.name ? `<span class="role">${esc(c.name)}</span>` : ''}
       <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a>
         <a href="#/results" class="${on('/results')}">학습 결과</a></nav>
       <div class="spacer"></div>

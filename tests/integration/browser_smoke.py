@@ -2,6 +2,7 @@
 import os
 import re
 from urllib.parse import urlparse
+from zipfile import ZipFile
 
 import pymupdf
 from playwright.sync_api import expect, sync_playwright
@@ -57,6 +58,7 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('link', name='계정 관리')).to_have_count(0)
     expect(page.get_by_role('link', name='교육 강좌')).to_have_count(0)
     page.get_by_role('link',name='+ 새 매뉴얼 변환').click()
+    page.locator('#approve').check()
     page.locator('#file').set_input_files({'name': 'invalid.pdf', 'mimeType': 'application/pdf', 'buffer': b'not a PDF'})
     page.get_by_label('매뉴얼 이름').fill('스모크 매뉴얼')
     page.locator('#approve').check()
@@ -90,6 +92,13 @@ with sync_playwright() as playwright:
     page.locator('#publish-check').check()
     page.get_by_role('button',name='승인하고 게시',exact=True).click()
     expect(page.get_by_text('게시됨',exact=True)).to_be_visible()
+    page.get_by_role('link', name='교육 패키지 다운로드').click()
+    with page.expect_download() as download:
+        page.locator('#download').click()
+    with ZipFile(download.value.path()) as archive:
+        assert b'2026-12-17' in archive.read('course.js')
+        assert 'lesson.mp4' in archive.namelist()
+    page.locator('a[href="#/preview"]').click()
     page.get_by_role('link',name='교육 영상 재생',exact=True).click()
     page.locator('video').evaluate('(video)=>{video.muted=true;return video.play()}')
     expect(page.locator('[data-video-time]')).to_have_text(re.compile(r'0:0[1-9] / '))
@@ -101,6 +110,7 @@ with sync_playwright() as playwright:
     page.get_by_role('link', name='변환 작업', exact=True).click()
     expect(page.get_by_text('확인 완료').first).to_be_visible()
     page.get_by_role('link', name='+ 새 매뉴얼 변환').click()
+    page.locator('#approve').check()
     page.locator('#file').set_input_files({'name': 'synthetic.pdf', 'mimeType': 'application/pdf', 'buffer': synthetic_pdf()})
     page.get_by_label('매뉴얼 이름').fill('스모크 매뉴얼')
     page.locator('#approve').check()
@@ -111,11 +121,13 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name='내용 확인')).to_be_visible()
 
     # 확인할 항목을 모두 처리한 뒤 승인하고 콘텐츠를 만듭니다.
+    approve = page.get_by_role('button', name='승인하고 콘텐츠 만들기')
+    choice = page.locator('.choice').first
     for _ in range(20):
-        approve = page.get_by_role('button', name='승인하고 콘텐츠 만들기')
+        expect(approve.or_(choice).first).to_be_visible()
         if approve.count():
             break
-        page.locator('.choice').first.click()
+        choice.click()
         page.get_by_role('button', name=re.compile('확인하고 다음 항목|원문 대조 확인 저장')).click()
         expect(page.locator('#next:enabled')).to_have_count(0)
     approve.click()
