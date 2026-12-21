@@ -37,6 +37,16 @@ function startCountdown() {
 Pages['/download'] = {
   title: '다운로드',
   render() {
+    if (LIVE) {
+      const c = previewState.course
+      if (!c || c.manual !== Store.job?.id || c.status !== 'published') return header() + '<a class="btn" href="#/preview">미리보기에서 게시 상태 확인</a>'
+      return `${header()}<main class="page narrow">${steps(3)}<h1>다운로드</h1>
+        <div class="card"><h2>${esc(c.process)} · ${esc(c.version)}</h2>
+        <p>ZIP 압축을 풀고 index.html을 열면 인터넷 없이 영상·미니게임·퀴즈를 사용할 수 있습니다.</p>
+        <p>학습 결과는 완료 화면에서 CSV로 내보내세요. 원본과 게시본은 사내 서버에 보관됩니다.</p>
+        <div class="bottom-btns"><a class="btn" href="#/preview">미리보기로</a><a class="btn" href="#/home">변환 작업으로</a>
+        <a class="btn primary" id="download" href="${Api.packageUrl(c.id)}" download>다운로드</a></div></div></main>`
+    }
     const job = Store.job || { name: '판넬 조립 작업지침서', rev: 'Rev.3', date: '2026-11-20' }
     const fileName = `${job.name}_${job.rev}_${(job.date || '2026-11-20').replace(/-/g, '')}개정_교육콘텐츠.zip`
     const st = downloadState.step
@@ -116,6 +126,7 @@ Pages['/download'] = {
   },
   mount() {
     bindLogout()
+    if (LIVE) return
     const st = downloadState.step
     if (st === 'deleted') {
       document.getElementById('home').onclick = () => { downloadState.step = 'ready' }

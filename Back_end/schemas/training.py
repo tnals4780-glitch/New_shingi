@@ -21,12 +21,16 @@ class Step(Model):
     locator: str = Field(min_length=1, max_length=80)
     quote: str = Field(min_length=1, max_length=16000)
     ordered: bool = False
+    holds: dict[str, str] = Field(default_factory=dict, max_length=16)
     issues: list[str] = Field(default_factory=list, max_length=16)
     image: str = Field(default='', max_length=60)
     roi: tuple[float, float, float, float] | None = None
 
     @model_validator(mode='after')
     def valid_region(self):
+        for issue, reason in self.holds.items():
+            if issue not in self.issues or not reason.strip() or len(reason) > 500:
+                raise ValueError('Invalid review hold')
         if self.roi:
             x, y, width, height = self.roi
             if not (0 <= x < 1 and 0 <= y < 1 and width > 0 and height > 0
