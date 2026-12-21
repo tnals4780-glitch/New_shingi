@@ -2,8 +2,9 @@
 // 상태 9가지: 대기 중 · 변환 중 · 변환 실패 · 확인할 항목 n개 · 생성 중 · 생성 실패 · 미리보기 중 · 다운로드 대기 · 다운로드함
 // 작업마다 삭제까지 남은 날을 보여 주고, 확인 중인 작업은 7일 연장(한 번)을 할 수 있다. 이메일 인증 전에는 새 변환이 잠긴다.
 // 작업마다 "삭제" 버튼 → 확인 창 → 원본 PDF와 만든 자료를 서버에서 바로 지운다.
-// 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 준다. 삭제 API는 아직 없어 서버 화면에는 삭제 버튼을 두지 않는다.
-const homeState = { deleted: [], asking: null, done: '', extended: [], remade: [] }
+// 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 주고, 삭제는 DELETE /api/manuals/{id}로 지침서·강좌·학습 기록·파일을 함께 지운다.
+// 강좌를 만드는 중인 지침서는 서버가 409로 거절한다.
+const homeState = { deleted: [], asking: null, done: '', error: '', extended: [], remade: [], liveAsk: null, busy: false }
 Pages['/home'] = {
   title: '변환 작업',
   render() {
@@ -14,7 +15,7 @@ Pages['/home'] = {
     const jobs = LIVE ? [] : SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id)).map((j) => homeState.remade.includes(j.id) ? { ...j, status: 'making', label: '생성 중 · 다시 만드는 중', note: '실패한 장면만 다시 만들어요' } : j)
     const unverified = !LIVE && (Store.company || {}).verified === false
     const leftText = (j) => { const d = j.left + (homeState.extended.includes(j.id) ? 7 : 0); return d <= 1 ? '<b class="del-soon">내일 자동 삭제</b>' : `${d}일 뒤 자동 삭제` }
-    const ask = LIVE ? null : SAMPLE_JOBS.find((j) => j.id === homeState.asking)
+    const ask = LIVE ? homeState.liveAsk : SAMPLE_JOBS.find((j) => j.id === homeState.asking)
     return `
       ${header()}
       <main class="page">
@@ -26,8 +27,9 @@ Pages['/home'] = {
           ${unverified ? '<span class="btn primary big" aria-disabled="true" id="newLocked">🔒 새 매뉴얼 변환</span>' : '<a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>'}
         </div>
         ${unverified ? '<div class="notice orange small" id="verifyBox">이메일 인증을 마쳐야 매뉴얼을 올릴 수 있어요. 인증 링크는 24시간 동안 쓸 수 있어요. · <button class="link" id="resend">인증 메일 다시 보내기</button></div>' : ''}
-        ${LIVE ? '' : noStoreBanner()}
+        ${noStoreBanner()}${noApi('자동 삭제·삭제 알림 메일')}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
+        ${homeState.error ? `<div class="notice red small" role="alert">${esc(homeState.error)}</div>` : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
             <li class="list-row job-${j.status}">
@@ -42,15 +44,15 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        ${LIVE ? '<p class="muted small">작업은 사내 서버에 보관됩니다.</p>' : `<p class="muted small">올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>`}
+        ${`<p class="muted small">${noApi('보관 기간·7일 연장')} 올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>`}
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
         <div class="modal">
           <h2 id="delTitle">이 작업을 삭제할까요?</h2>
-          <p><strong>${ask.name}</strong> (${ask.rev})</p>
-          <p class="muted">${['converting', 'waiting', 'making'].includes(ask.status) ? '처리를 멈추고 ' : ''}올린 PDF와 만든 자료(영상·미니게임·퀴즈)를 서버에서 바로 지워요. 지운 뒤에는 되돌리거나 다시 받을 수 없어요.</p>
-          <div class="modal-btns"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delOk">삭제</button></div>
+          <p><strong>${esc(ask.name)}</strong> (${esc(ask.rev)})</p>
+          <p class="muted">${LIVE ? '올린 지침서와 이 지침서로 만든 강좌(영상·미니게임·퀴즈), 작업자 학습 기록, 게시 요청을 서버에서 바로 지워요. 강좌를 만드는 중이면 끝난 뒤에 지울 수 있어요. 지운 뒤에는 되돌릴 수 없어요.' : `${['converting', 'waiting', 'making'].includes(ask.status) ? '처리를 멈추고 ' : ''}올린 PDF와 만든 자료(영상·미니게임·퀴즈)를 서버에서 바로 지워요. 지운 뒤에는 되돌리거나 다시 받을 수 없어요.`}</p>
+          <div class="modal-btns"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delOk"${homeState.busy ? ' disabled' : ''}>${homeState.busy ? '삭제 중…' : '삭제'}</button></div>
         </div>
       </div>` : ''}`
   },
@@ -65,9 +67,21 @@ Pages['/home'] = {
     document.querySelectorAll('.remake').forEach((b) => (b.onclick = () => { homeState.remade.push(b.dataset.r); homeState.done = '실패한 장면만 다시 만들고 있어요.'; rerender() }))
     const rs = document.getElementById('resend'); if (rs) rs.onclick = () => { homeState.done = '인증 메일을 다시 보냈어요.'; rerender() }
     document.querySelectorAll('.del').forEach((b) => (b.onclick = () => { homeState.asking = b.dataset.id; homeState.done = ''; rerender() }))
-    const c = document.getElementById('delCancel'); if (c) { c.onclick = () => { homeState.asking = null; rerender() }; c.focus() }
+    const c = document.getElementById('delCancel'); if (c) { c.onclick = () => { homeState.asking = null; homeState.liveAsk = null; rerender() }; c.focus() }
     const ok = document.getElementById('delOk')
-    if (ok) ok.onclick = () => {
+    if (ok && LIVE) ok.onclick = async () => {
+      const m = homeState.liveAsk
+      homeState.busy = true; rerender()
+      try {
+        await Api.removeManual(m.id)
+        if (Store.job && Store.job.id === m.id) Store.job = null
+        homeState.done = `"${esc(m.name)}" 작업을 삭제했어요.`; homeState.error = ''
+      } catch (err) {
+        homeState.error = err.message
+      }
+      homeState.busy = false; homeState.asking = null; homeState.liveAsk = null; rerender()
+    }
+    else if (ok) ok.onclick = () => {
       const j = SAMPLE_JOBS.find((x) => x.id === homeState.asking)
       homeState.deleted.push(j.id); homeState.asking = null; homeState.done = `"${j.name}" 작업을 삭제했어요.`; rerender()
     }
@@ -82,11 +96,23 @@ Pages['/home'] = {
         return `
           <li class="list-row">
             <span class="doc-icon">📄</span>
-            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)}</div></div>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">자동 삭제 날짜 없음</span></div></div>
             <span class="badge ${st.tone}">${st.label}</span>
             <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
+            <button class="link ext-live" data-ext="${esc(m.id)}">7일 연장</button>
+            <button class="link del-live" data-del="${esc(m.id)}" aria-label="${esc(m.process)} 삭제">삭제</button>
           </li>`
       }).join('') : '<li class="list-row muted">아직 올린 매뉴얼이 없어요. 오른쪽 위 버튼으로 시작해 주세요.</li>'
+      box.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
+        homeState.done = ''; homeState.error = '서버에 아직 7일 연장 기능(API)이 없어요. 서버에 보관 기간이 생기면 연결할게요.'; rerender()
+      }))
+      box.querySelectorAll('[data-del]').forEach((b) => {
+        const m = rows.find((r) => r.id === b.dataset.del)
+        b.onclick = () => {
+          homeState.asking = m.id; homeState.liveAsk = { id: m.id, name: m.process, rev: m.version }
+          homeState.done = ''; homeState.error = ''; rerender()
+        }
+      })
       box.querySelectorAll('[data-id]').forEach((a) => {
         const m = rows.find((r) => r.id === a.dataset.id)
         a.onclick = () => {

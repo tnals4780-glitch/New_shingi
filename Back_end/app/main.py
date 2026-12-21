@@ -106,13 +106,8 @@ def create_app():
         return response
 
     @app.get('/', include_in_schema=False)
-    def home(next: str = ''):
-        query = '?next=training' if next == 'training' else ''
-        return RedirectResponse(f'/assets/pages/prototype/index.html{query}#/login')
-
-    @app.get('/training', include_in_schema=False)
-    def learner_home():
-        return RedirectResponse('/assets/pages/prototype/index.html?live=1#/pkg')
+    def home():
+        return RedirectResponse('/assets/pages/prototype/index.html#/login')
 
     @app.get('/api/health', response_model=Health, status_code=200)
     def health(request: Request):

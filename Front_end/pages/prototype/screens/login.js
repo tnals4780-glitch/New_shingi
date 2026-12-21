@@ -61,9 +61,5 @@ function enterTeamHome(me) {
   Store.company = { name: '', manager: me.username, role: me.role }
   const back = sessionStorage.getItem('after-login')
   sessionStorage.removeItem('after-login')
-  if (me.role !== 'admin' || new URLSearchParams(location.search).get('next') === 'training') {
-    location.replace('/training')
-  } else {
-    go(back || '/home')
-  }
+  go(back || '/home')
 }

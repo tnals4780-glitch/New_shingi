@@ -322,6 +322,43 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(worker.get(f'/api/courses/{key}/video').status_code,404)
         self.assertEqual(len(worker.get('/api/results').json()),2)
 
+    def test_delete_manual_removes_courses_results_and_files(self):
+        doc = self.approval(self.fixture())
+        manual = doc['id']
+        media = Path(self.directory.name) / 'media'
+        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+            queued = self.client.post(f'/api/manuals/{manual}/generate')
+            self.assertEqual(queued.status_code, 202, queued.text)
+            course = self.wait_for_course(queued.json()['id'])
+        published = self.client.post(f'/api/courses/{course["id"]}/publish')
+        self.assertEqual(published.status_code, 200, published.text)
+        student = self.account('student', 'learner')
+        answers = [q['correct'] for q in course['body']['quiz']]
+        self.assertEqual(student.post(f'/api/courses/{course["id"]}/results/quiz', json={'answers': answers}).status_code, 200)
+        self.assertTrue((media / manual).exists())
+        self.assertEqual(student.delete(f'/api/manuals/{manual}').status_code, 403)
+
+        reply = self.client.delete(f'/api/manuals/{manual}')
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertEqual(reply.json(), {'ok': True, 'courses': 1})
+        self.assertEqual(self.client.get(f'/api/manuals/{manual}').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/courses/{course["id"]}').status_code, 404)
+        self.assertNotIn(manual, [m['id'] for m in self.client.get('/api/manuals').json()])
+        self.assertEqual(student.get('/api/results').json(), [])
+        self.assertFalse((media / manual).exists())
+        self.assertFalse((media / course['id']).exists())
+        self.assertEqual(self.client.delete(f'/api/manuals/{manual}').status_code, 404)
+
+    def test_delete_manual_is_refused_while_generating(self):
+        manual = self.approval(self.fixture())['id']
+        repo = self.client.app.state.training.repo
+        with repo.connect(write=True) as db:
+            db.execute("INSERT INTO courses(id, manual, revision, status, created) VALUES('busy', ?, 1, 'generating', 0)", (manual,))
+        reply = self.client.delete(f'/api/manuals/{manual}')
+        self.assertEqual(reply.status_code, 409)
+        self.assertIn('생성', reply.json()['detail'])
+        self.assertEqual(self.client.get(f'/api/manuals/{manual}').status_code, 200)
+
     def wait_for_course(self, key):
         for _ in range(160):
             course = self.client.get(f'/api/courses/{key}').json()
