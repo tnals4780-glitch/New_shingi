@@ -55,7 +55,7 @@ Pages['/preview'] = {
       body = `
         <div class="card">
           ${itemNote('video')}
-          <div class="row-between small"><strong>${esc(VIDEO_STEPS[s.scene]?.name || '')}</strong><span>${LIVE ? '' : '1분 12초'}</span></div>
+          <div class="row-between small"><strong>${esc(VIDEO_STEPS[s.scene]?.name || '')}</strong><span>${LIVE ? noApi('재생 시간') : '1분 12초'}</span></div>
           ${D.video
             ? `<video class="video" controls playsinline preload="metadata" src="${D.video}"></video>`
             : `<div class="video"><span class="marker">①</span><span class="muted">${LIVE ? '영상이 아직 없어요. 아래 장면별 자막만 먼저 보여 드려요.' : '영상 화면 (매뉴얼 그림 + 번호 표시 + 음성 해설)'}</span></div>`}
@@ -94,7 +94,7 @@ Pages['/preview'] = {
           <aside class="side-col">
             <div class="card">
               <h2>만든 자료</h2>
-              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">${VIDEO_STEPS.length}장면${LIVE ? '' : ' · 1분 12초'}</span><a href="#/edit" class="link" data-edit="video">수정</a></div>
+              <div class="row-between"><span>▶ 교육 영상</span><span class="muted">${VIDEO_STEPS.length}장면${LIVE ? ` · ${noApi('재생 시간')}` : ' · 1분 12초'}</span><a href="#/edit" class="link" data-edit="video">수정</a></div>
               <div class="row-between"><span>🎮 미니게임</span><span class="muted">순서 맞추기 ${GAMES.length}게임</span><a href="#/edit" class="link" data-edit="game">수정</a></div>
               <div class="row-between"><span>✎ 퀴즈</span><span class="muted">${QUIZ.length}문제</span><a href="#/edit" class="link" data-edit="quiz">수정</a></div>
             </div>
@@ -115,7 +115,8 @@ Pages['/preview'] = {
                 <button class="btn primary" type="button" data-media-render hidden>선택 자료로 영상 생성</button>
               </details>` : ''}
             <div class="grow"></div>
-            ${LIVE ? '' : `<div class="card checks" id="checks">
+            ${`<div class="card checks" id="checks">
+              ${LIVE ? '<p class="small">' + noApi('자동 점검') + ' 아래는 예시예요. 서버가 아직 점검 결과를 보내지 않아요.</p>' : ''}
               <h2>자동 점검 ${s.confirmed ? '<span class="badge green">모두 통과</span>' : '<span class="badge orange">1개 걸림</span>'}</h2>
               <ul class="small check-list">
                 <li>✓ 확인 항목 모두 처리 · 수치 항목 보류 없음</li>

@@ -40,9 +40,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const requested = location.hash
     try {
       const me = await Api.session()
-      const permitted = requested === '#/me' || requested === '#/results' ||
-        (me.role === 'educator' && requested === '#/requests')
-      if (!requested || requested === '#/login' || (me.role !== 'admin' && !permitted)) {
+      if (!requested || requested === '#/login') {
         enterTeamHome(me)
       } else {
         Store.company = { name: '', manager: me.username, role: me.role }
