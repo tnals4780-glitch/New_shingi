@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import secrets
 import shutil
@@ -13,12 +14,100 @@ import pymupdf as fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from Back_end.app.documents.extract import InputError
+from Back_end.app.documents.extract import InputError, demo_outline
+from Back_end.app.agents.review import ManualFlags
+from Back_end.app.agents.vision import VisualFinding
 from Back_end.app.documents.analyze import Candidates
+from Back_end.app.documents.manuals import dashboard_step
 from Back_end.app.main import create_app
 
 
 class TrainingFlow(unittest.TestCase):
+    def test_analysis_json_is_saved_only_after_approval_and_requires_admin(self):
+        doc = self.fixture()
+        key = doc['id']
+        url = f'/api/manuals/{key}/analysis.json'
+        folder = Path(self.directory.name) / 'media' / key
+        self.assertFalse(doc['analysis_available'])
+        self.assertEqual(list(folder.rglob('analysis.json')), [])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        doc['outline'][0]['title'] = '검수한 포장 상자 확인'
+        draft = self.client.put(f'/api/manuals/{key}/review',
+                                json={'steps': doc['outline'], 'revision': doc['revision']}).json()
+        self.assertFalse(draft['analysis_available'])
+        self.assertEqual(list(folder.rglob('analysis.json')), [])
+        approved = self.approval(draft)
+        self.assertTrue(approved['analysis_available'])
+        path = folder / 'approved' / str(approved['revision']) / 'analysis.json'
+        reply = self.client.get(url)
+        self.assertEqual(reply.content, path.read_bytes())
+        self.assertEqual(reply.json()['outline'], approved['outline'])
+        self.assertEqual(reply.json()['status'], 'approved')
+        self.assertEqual(reply.json()['revision'], approved['revision'])
+        self.assertNotIn('source', reply.json())
+        self.assertEqual(self.account('reader', 'learner').get(url).status_code, 403)
+        self.client.put(f'/api/manuals/{key}/review', json={
+            'steps': approved['outline'], 'revision': approved['revision']}).raise_for_status()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_approval_rolls_back_if_json_cannot_be_saved(self):
+        doc = self.fixture()
+        key = doc['id']
+        with patch('Back_end.app.reviews.manuals.save_analysis', side_effect=OSError):
+            self.approval(doc, 503)
+        current = self.client.get(f'/api/manuals/{key}').json()
+        self.assertEqual(current['status'], doc['status'])
+        self.assertEqual(current['revision'], doc['revision'])
+        self.assertFalse(current['analysis_available'])
+
+    def test_approved_analysis_json_drives_all_three_agents(self):
+        plans = {'video.md': [1, 2, 3], 'game.md': [1, 2, 3], 'quiz.md': [2, 3]}
+        inputs = {}
+
+        def reply(prompt, data, schema):
+            if prompt.name == 'normalize.md':
+                return schema(steps=demo_outline(data['sources']))
+            if schema is ManualFlags:
+                return ManualFlags(results=[
+                    {'step': row['step'], 'omission': False, 'addition': False, 'contradiction': False}
+                    for row in data['steps']
+                ])
+            inputs[prompt.name] = data
+            return schema(steps=plans[prompt.name])
+
+        self.client.app.state.training.model = Mock(run=Mock(side_effect=reply))
+        source = '1. 색종이를 준비합니다.\n2. 색깔별로 분류합니다.\n3. 수량을 기록합니다.'
+        doc = self.client.post('/api/manuals', data={'process': '가상 실습', 'version': 'A'},
+                               files={'file': ('steps.txt', source.encode('utf-8'), 'text/plain')}).json()
+        url = f'/api/manuals/{doc["id"]}'
+        self.assertEqual(self.client.post(url + '/generate').status_code, 422)
+        doc['outline'][0]['title'] = '검수한 색종이 준비'
+        approved = self.approval(doc)
+        saved = self.client.get(url + '/analysis.json').json()
+        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+            queued = self.client.post(url + '/generate')
+            self.assertEqual(queued.status_code, 202, queued.text)
+            course = self.wait_for_course(queued.json()['id'])
+        self.assertEqual(course['status'], 'review')
+        self.assertEqual(set(inputs), set(plans))
+        for request in inputs.values():
+            self.assertEqual(request['document'], {k: saved[k] for k in ('analysis_id', 'process', 'version', 'revision')})
+            for row in request['steps']:
+                self.assertEqual(row['title'], saved['outline'][row['id'] - 1]['title'])
+        self.assertEqual(course['body']['scenes'][0]['title'], approved['outline'][0]['title'])
+        self.assertEqual(course['body']['quiz'][0]['locator'], approved['outline'][1]['locator'])
+
+        path = Path(self.directory.name) / 'media' / doc['id'] / 'approved' / str(saved['revision']) / 'analysis.json'
+        saved['outline'][0]['title'] = '변경된 파일'
+        path.write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
+        self.assertEqual(self.client.post(url + '/generate', json={'kind': 'quiz'}).status_code, 422)
+
+        path.unlink()
+        queued = self.client.post(url + '/generate', json={'kind': 'quiz'})
+        self.assertEqual(queued.status_code, 202, queued.text)
+        self.assertEqual(self.wait_for_course(queued.json()['id'])['status'], 'review')
+        self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['outline'], approved['outline'])
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.admin_password = secrets.token_urlsafe(24)
@@ -68,23 +157,50 @@ class TrainingFlow(unittest.TestCase):
 
     def test_dashboard_pdf_uses_page_analysis_and_saves_all_steps(self):
         model = Mock()
-        model.run.return_value = Candidates(steps=[{'first': 1, 'last': 1, 'facts': None}])
+        def infer(prompt, data, schema):
+            if schema is ManualFlags:
+                return ManualFlags(results=[
+                    {'step': row['step'], 'omission': row['step'] == 32,
+                     'addition': False, 'contradiction': False}
+                    for row in data['steps']
+                ])
+            return Candidates(steps=[{'first': 1, 'last': 1, 'facts': None}])
+        model.run.side_effect = infer
         self.client.app.state.training.model = model
-        with fitz.open() as pdf:
+        def draft_from(item):
+            step = dashboard_step(item)
+            if step.locator == 'PDF 33쪽':
+                step.detail = 'Check'
+            return step
+        with fitz.open() as pdf, patch('Back_end.app.documents.manuals.dashboard_step', draft_from):
             for i in range(1, 34):
                 pdf.new_page().insert_text((40, 50), f'{i}. Check card')
             result = self.client.post('/api/manuals', data={'process':'Cards','version':'1'},
                                       files={'file':('cards.pdf', pdf.tobytes(), 'application/pdf')})
         self.assertEqual(result.status_code, 201)
         doc = result.json()
-        self.assertEqual(model.run.call_count, 33)
+        review_calls = [call for call in model.run.call_args_list if call.args[2] is ManualFlags]
+        only_review, = review_calls
+        self.assertEqual([step['step'] for step in only_review.args[1]['steps']], [32])
         self.assertEqual(doc['mode'], 'local')
         self.assertEqual(len(doc['outline']), 33)
         self.assertEqual(doc['outline'][-1]['locator'], 'PDF 33쪽')
         self.assertEqual(doc['outline'][-1]['quote'], '33. Check card')
-        self.assertEqual(len(self.approval(doc)['outline']), 33)
+        self.assertEqual(doc['status'], 'needs_review')
+        self.assertTrue(doc['outline'][-1]['issues'][0].startswith('AI 검수: '))
+        self.assertFalse(doc['analysis_available'])
+        doc['outline'][-1]['issues'] = []
+        self.approval(doc, 422)
+        draft = self.client.put(f'/api/manuals/{doc["id"]}/review',
+                                json={'steps': doc['outline'], 'revision': doc['revision']})
+        self.assertEqual(draft.status_code, 200, draft.text)
+        self.assertEqual(len(self.approval(draft.json())['outline']), 33)
 
     def test_pdf_and_extraction_failure_and_review(self):
+        vision = Mock()
+        vision.run_image.return_value = VisualFinding(
+            image_kind='cad', description='파란색 사각형', labels=[])
+        self.client.app.state.training.vision = vision
         src = fitz.open()
         page = src.new_page()
         page.insert_text((60,60),'1. Lay cards on a desk; Tool: paper tray\n2. Sort cards by color')
@@ -99,6 +215,9 @@ class TrainingFlow(unittest.TestCase):
         doc = result.json()
         self.assertEqual(doc['outline'][0]['locator'], 'PDF 1쪽')
         self.assertTrue(doc['assets'])
+        self.assertEqual(doc['outline'][0]['image'], doc['assets'][0]['name'])
+        self.assertEqual(doc['assets'][0]['vision']['description'], '파란색 사각형')
+        vision.run_image.assert_called_once()
         manual_id = doc['id']
         doc['outline'][0]['image'] = doc['assets'][0]['name']
         doc['outline'][0]['roi'] = [.1,.1,.5,.5]
@@ -165,8 +284,7 @@ class TrainingFlow(unittest.TestCase):
         answer = worker.post(f'/api/courses/{key}/results/quiz', json={'answers':wrong}).json()
         self.assertEqual(answer['score'],0)
         self.assertTrue(all(r['step'] for r in answer['details']))
-        game = worker.post(f'/api/courses/{key}/results/game',
-                           json={'answers':course['body']['order']}).json()
+        game = worker.post(f'/api/courses/{key}/results/game', json={'answers':course['body']['order']}).json()
         self.assertEqual(game['score'],game['total'])
         self.assertEqual(len(worker.get('/api/results').json()),2)
         self.assertEqual(len(self.client.get('/api/results').json()),2)
@@ -215,7 +333,7 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(educator.get('/api/catalog').json()[0]['course'], key)
         self.assertEqual(educator.get(f'/api/courses/{key}/video').status_code, 200)
         self.assertNotIn('correct', educator.get(f'/api/courses/{key}').json()['body']['quiz'][0])
-        preview = educator.post(f'/api/courses/{key}/results/game', json={'answers': original['body']['order']})
+        preview = educator.post(f'/api/courses/{key}/results/quiz', json={'answers': [q['correct'] for q in original['body']['quiz']]})
         self.assertEqual(preview.json()['score'], preview.json()['total'])
         self.assertEqual(self.client.get('/api/results').json(), [])
 
@@ -225,7 +343,7 @@ class TrainingFlow(unittest.TestCase):
         generators = self.client.app.state.training.generators
         _, previous_quiz = generators['quiz']
 
-        def failed_quiz(*args):
+        def failed_quiz(*args, **kwargs):
             raise InputError('퀴즈 입력 확인이 필요합니다.')
 
         generators['quiz'] = ('test-fail', failed_quiz)
@@ -234,19 +352,17 @@ class TrainingFlow(unittest.TestCase):
         partial = self.wait_for_course(failed)['body']
         self.assertEqual(partial['items']['quiz']['status'], 'failed')
         self.assertEqual(partial['video_asset'], key)
-        self.assertEqual(partial['cards'], original['body']['cards'])
         self.assertEqual(student.get(f'/api/courses/{key}').status_code, 200)
         self.assertEqual(self.client.post(f'/api/courses/{failed}/publish').status_code, 422)
 
-        def replacement(steps, model, requested):
-            return previous_quiz(steps, model, requested or [2])
+        def replacement(steps, model, requested, *, document=None):
+            return previous_quiz(steps, model, requested or [2], document=document)
 
         generators['quiz'] = ('test-replacement', replacement)
         next_id = self.client.post(url, json={'kind':'quiz', 'base':failed}).json()['id']
         revised = self.wait_for_course(next_id)['body']
         self.assertEqual(revised['items']['quiz']['generator'], 'test-replacement')
         self.assertEqual(revised['items']['quiz']['step_ids'], [2])
-        self.assertEqual(revised['cards'], original['body']['cards'])
         self.assertEqual(revised['video_asset'], key)
         self.assertEqual(self.client.post(f'/api/courses/{next_id}/publish').status_code, 200)
         self.assertEqual(student.get(f'/api/courses/{key}').status_code, 404)

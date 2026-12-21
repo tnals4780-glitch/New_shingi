@@ -9,7 +9,8 @@ const RESULT_ROWS = [
 ]
 const RESULT_HEAD = ['사번', '이름', '매뉴얼 · 판', '강좌', '사전', '사후 첫 점수', '다시 푼 횟수', '완료 일시', '기기']
 let resultState = { rev: 'all', copied: false }
-Pages['/results'] = {
+// 서버 연결(LIVE)일 때는 management.js의 서버 학습 기록 화면을 쓴다
+if (!LIVE) Pages['/results'] = {
   title: '학습 결과',
   render() {
     const s = resultState

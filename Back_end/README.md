@@ -16,7 +16,7 @@ AI 코딩 도구로 백엔드를 점검·확장할 때는 [FastAPI 작업 프롬
 
 파일당 최대 16 MiB, WAV는 1~2채널, 8~96 kHz, 180초 이내입니다. 작업실은 독립 로컬 API에서 실행하며 자료와 분류 정보는 `data/private/media/`에 저장됩니다. 공유 PC에서는 로컬 사용자 간 접근이 분리되지 않습니다. 생성 자료는 검수 전 초안으로만 사용하세요.
 
-`POST /api/media/generate`와 `POST /api/media/upload`로 등록합니다. 목록은 `GET /api/media/list?collection=...`으로 확인합니다. `POST /api/llm/preview/{kind}`에 기존 `steps`와 함께 `collection`을 지정하면 프로젝트·개정과 각 단계의 `locator`가 일치하는 자료가 `media` 배열로 반환됩니다. 게임은 카드 ID, 퀴즈는 정답 단계, 영상은 장면 ID를 기준으로 연결합니다. 동일 위치의 여러 후보는 최신순으로 모두 반환합니다. 서로 다른 단계에는 고유한 위치를 사용하세요.
+`POST /api/media/generate`와 `POST /api/media/upload`로 등록합니다. 목록은 `GET /api/media/list?collection=...`으로 확인합니다. `POST /api/llm/preview/{kind}`에 기존 `steps`와 함께 `collection`을 지정하면 프로젝트·개정과 각 단계의 `locator`가 일치하는 자료가 `media` 배열로 반환됩니다. 퀴즈는 정답 단계, 영상은 장면 ID를 기준으로 연결합니다. 동일 위치의 여러 후보는 최신순으로 모두 반환합니다. 서로 다른 단계에는 고유한 위치를 사용하세요.
 
 ```json
 {
@@ -84,9 +84,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
 | `GET /api/llm/health` | Ollama에 연결되고 지정한 모델이 설치됐으면 `ready`를 반환합니다. 실제 추론은 대화로 확인합니다. |
 | `POST /api/llm/chat` | `{"message":"한국어로 짧게 인사해 주세요."}`를 보내면 `answer`에 한 번의 답변을 받습니다. |
 | `POST /api/llm/analyze` | PDF와 공정명, 개정 번호를 올리면 원문과 검수용 작업 단계를 반환합니다. |
-| `POST /api/llm/preview/{kind}` | `game`, `quiz`, `video` 중 하나를 고르고 예시 단계를 전송합니다. 각각 카드와 정답 순서, 문제와 해설, 영상 장면 목록을 반환합니다. |
+| `POST /api/llm/preview/{kind}` | `quiz` 또는 `video`를 고르고 예시 단계를 전송합니다. 각각 문제와 해설 또는 영상 장면 목록을 반환합니다. |
 
-미리보기의 단계 번호는 입력 배열의 첫 항목부터 1번입니다. `ordered`는 원문에 순서가 명시됐을 때만 참으로 설정합니다. 퀴즈와 게임에는 순서가 명시된 연속 단계 두 개 이상을 사용하세요. 모든 결과는 검수용 초안이며 영상 파일을 렌더링하지 않습니다.
+미리보기의 단계 번호는 입력 배열의 첫 항목부터 1번입니다. `ordered`는 원문에 순서가 명시됐을 때만 참으로 설정합니다. 퀴즈에는 순서가 명시된 연속 단계 두 개 이상을 사용하세요. 모든 결과는 검수용 초안이며 영상 파일을 렌더링하지 않습니다.
 
 로컬 개발 전용 진입점은 `Back_end.app.llm_api:app`입니다. 대화와 분석은 메모리에서 처리하며, 작업실에서 등록하거나 생성한 미디어는 로컬에 저장합니다. 기본 Swagger UI는 브라우저에서 외부 CDN의 화면 리소스를 불러옵니다. 인터넷이 제한된 환경에서는 PowerShell로 직접 호출할 수 있습니다.
 
@@ -98,9 +98,17 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/llm/chat -ContentT
 
 기본값은 `127.0.0.1:11435`와 `qwen3:4b`입니다. 다른 로컬 서버를 사용할 때만 FastAPI 실행 전 해당 터미널에서 `$env:WISYNC_MODEL_PORT`, `$env:WISYNC_MODEL`을 지정합니다. 이 진입점은 `.env`를 자동으로 읽지 않습니다.
 
+PDF 작업 이미지 검수는 로컬 Ollama의 Qwen3-VL 4B Instruct를 사용합니다. 최초 1회 `$env:OLLAMA_HOST='127.0.0.1:11435'; ollama pull qwen3-vl:4b-instruct`를 실행합니다. 직접 FastAPI를 실행할 때는 `WISYNC_VISION_MODEL=qwen3-vl:4b-instruct`를 지정합니다. 이미지 유형을 판별하고 원문에서 확인되는 부품 표기를 표시합니다. 빨간 화살표와 원·사각형 위치는 좌표 후보로 표시되며 담당자가 선택 후 검토를 저장할 수 있습니다. 형식 오류는 축소 이미지로 재시도합니다. 사진이나 도면의 의미와 작업 위치는 담당자 검수 초안으로 취급합니다.
+
 잘못된 요청은 422, 다른 생성 요청이 처리 중이면 429, 모델 응답 오류는 502, 서버나 모델을 사용할 수 없으면 503, 추론 시간 초과는 504입니다. 오류 안내는 응답의 `detail`에서 확인합니다.
 
 ## PDF 분석하기
+
+팀 관리자 화면의 **내용 확인**에서 **승인하고 콘텐츠 만들기**를 누르면 검수한 작업 단계와 원문 근거가 `analysis.json`으로 저장됩니다. 기본 위치는 `data/private/wisync/media/<지침서 ID>/approved/<승인 리비전>/analysis.json`입니다. 관리자는 **내용 확인** 화면의 **승인본 JSON 다운로드**에서 파일을 받을 수 있습니다.
+
+이어서 **승인하고 콘텐츠 만들기**을 누르면 서버가 현재 승인본 JSON을 열고 승인 기록과 대조합니다. 담당 에이전트는 파일의 문서 정보와 작업 목록을 각각의 프롬프트에 사용합니다. JSON과 승인 기록이 다르면 생성 요청을 중단합니다. 이전에 승인되어 파일만 없는 문서는 같은 리비전의 승인 기록으로 JSON을 복원합니다.
+
+생성 결과 화면에서 **교육 영상 재생** 또는 **퀴즈 풀기**를 선택하면 팀의 학습용 HTML로 이동합니다. 이 화면에서 영상 재생과 퀴즈 채점을 할 수 있습니다. 관리자 검수 점수는 화면에 표시되고, 게시 후 학습자가 제출한 점수와 해설은 학습 기록에 저장됩니다.
 
 이전 버전으로 설치했다면 서버를 종료하고 [설치 스크립트](../scripts/README.md)를 다시 실행해 PyMuPDF와 python-multipart를 준비합니다.
 

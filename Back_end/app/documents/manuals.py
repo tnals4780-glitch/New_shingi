@@ -5,6 +5,8 @@ from pathlib import Path
 from shutil import rmtree
 from uuid import uuid4
 
+from Back_end.app.agents.review import review_manual_steps
+from Back_end.app.agents.vision import inspect_assets
 from Back_end.app.documents.analyze import analyze_sections
 from Back_end.app.documents.evidence import verified_fields
 from Back_end.app.documents.extract import InputError, demo_outline, extract, read_pdf
@@ -23,14 +25,15 @@ def dashboard_step(item):
     detail = item.detail
     if item.form:
         form = item.form
-        detail = '\n'.join([detail, f'수량 {form.quantity}', f'토크 {form.torque_text}',
+        torque_text = f'{item.torque} {item.unit}' if item.unit == 'N·m' else form.torque_text
+        detail = '\n'.join([detail, f'수량 {form.quantity}', f'토크 {torque_text}', f'작업 시간 {form.time_text}',
                             '공구 ' + ', '.join(form.tools),
                             *(f'{entry.name} {entry.quantity}' for entry in form.fasteners)])
     return Step(title=item.title, detail=detail, locator=locator, quote=item.quote,
                 ordered=item.ordered, issues=item.issues, **fields)
 
 
-def upload(repo, files, model, process, version, filename, source, previous=None):
+def upload(repo, files, model, process, version, filename, source, previous=None, *, vision=None):
     key, created = uuid4().hex, time.time()
     old = repo.manual(previous) if previous else None
     if previous and not old:
@@ -55,13 +58,14 @@ def upload(repo, files, model, process, version, filename, source, previous=None
             (folder / name).write_bytes(image)
             assets.append({'name': name, 'locator': locator})
         try:
+            verified_forms = set()
             if pdf_analysis:
                 _, outline, warnings = analyze_sections(sections, model, warnings)
                 if not outline:
                     raise InputError('작업 단계를 찾지 못했습니다. 원문을 확인하고 직접 입력해 주세요.')
                 steps = ground([dashboard_step(item) for item in outline], sections, assets)
-                if warnings or any(step['issues'] for step in steps):
-                    status, error = 'needs_review', '\n'.join(dict.fromkeys(warnings))
+                verified_forms = {index for index, step in enumerate(outline)
+                                  if step.form is not None or step.columns_verified}
             else:
                 parsed = model.run(ROOT / 'ai/prompts/normalize.md', {'sources': sections}, Outline) if model else Outline(steps=demo_outline(sections))
                 if model:
@@ -69,6 +73,19 @@ def upload(repo, files, model, process, version, filename, source, previous=None
                         for field, value in verified_fields(step.quote, step, step.issues).items():
                             setattr(step, field, value or '')
                 steps = ground(parsed.steps, sections, assets)
+            if model:
+                review_manual_steps(steps, model, verified_forms=verified_forms)
+            if filename.lower().endswith('.pdf'):
+                by_page = {asset['locator']: asset['name'] for asset in assets}
+                for step in steps:
+                    page = re.match(r'PDF \d+쪽', step['locator'])
+                    if page and not step['image']:
+                        step['image'] = by_page.get(page[0], '')
+                linked = {step['image'] for step in steps if step['image']}
+                inspect_assets([asset for asset in assets if asset['name'] in linked], folder, vision,
+                               sections=sections, steps=steps)
+            if warnings or any(step['issues'] for step in steps):
+                status, error = 'needs_review', '\n'.join(dict.fromkeys(warnings))
         except ValueError as exc:
             status, error = 'needs_review', str(exc) if isinstance(exc, InputError) else '자동 정리에 실패했습니다. 원문을 확인하고 직접 입력해 주세요.'
     except InputError as exc:
