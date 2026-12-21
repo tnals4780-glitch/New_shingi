@@ -21,12 +21,12 @@ Pages['/home'] = {
         <div class="title-row">
           <div>
             <h1>변환 작업</h1>
-            <p class="sub">작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.</p>
+            <p class="sub">${LIVE ? '작업지침서를 올리고 검수해 교육 영상·미니게임·퀴즈를 만드세요.' : '작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.'}</p>
           </div>
           ${unverified ? '<span class="btn primary big" aria-disabled="true" id="newLocked">🔒 새 매뉴얼 변환</span>' : '<a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>'}
         </div>
         ${unverified ? '<div class="notice orange small" id="verifyBox">이메일 인증을 마쳐야 매뉴얼을 올릴 수 있어요. 인증 링크는 24시간 동안 쓸 수 있어요. · <button class="link" id="resend">인증 메일 다시 보내기</button></div>' : ''}
-        ${noStoreBanner()}
+        ${LIVE ? '' : noStoreBanner()}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
@@ -42,7 +42,7 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        <p class="muted small">올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}</p>
+        ${LIVE ? '' : `<p class="muted small">올린 날부터 7일 안에 받지 않으면 삭제, 받으면 받은 날부터 7일 뒤 삭제(최대 14일)예요(실패·확인 중 포함). 지워지면 목록에서 사라져요. "다시 받기"로는 기간이 늘지 않고, 확인 중인 작업만 삭제 전에 한 번 7일 연장할 수 있어요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>`}
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">

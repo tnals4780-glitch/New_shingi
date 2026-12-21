@@ -1,5 +1,7 @@
 # 대시보드와 FastAPI 연동 진행 상황
 
+> 2026-12-18 참고: 여기서 말하는 대시보드(`Front_end/pages/dashboard/`)는 지웠고, 같은 서버(8765)가 이제 웹 시제품(`Front_end/pages/prototype/`)을 제공합니다. API 경로는 그대로입니다. 실행은 [백엔드 README](../../Back_end/README.md)를 봅니다.
+
 ```mermaid
 flowchart TD
     A["브랜치 확인"] --> B["대시보드와 FastAPI 연결"] --> C["API 계약 대조"]

@@ -21,7 +21,7 @@ class Step(Model):
     locator: str = Field(min_length=1, max_length=80)
     quote: str = Field(min_length=1, max_length=16000)
     ordered: bool = False
-    issues: list[str] = Field(default_factory=list, max_length=10)
+    issues: list[str] = Field(default_factory=list, max_length=16)
     image: str = Field(default='', max_length=60)
     roi: tuple[float, float, float, float] | None = None
 
@@ -126,3 +126,8 @@ class GameContent(Model):
         if sorted(card.id for card in self.cards) != self.order or len(set(self.order)) != len(self.order):
             raise ValueError('카드와 정답 순서가 일치하지 않습니다.')
         return self
+
+
+class Health(BaseModel):
+    status: Literal['ok']
+    mode: Literal['local', 'demo']
