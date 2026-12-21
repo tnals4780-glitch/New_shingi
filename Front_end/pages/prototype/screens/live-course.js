@@ -1,4 +1,5 @@
-// Use the package screens with generated content when opened from the dashboard.
+// 미리보기의 "교육 영상 재생·미니게임 실행·퀴즈 풀기"에서 만든 콘텐츠를 작업자 화면으로 열어 본다.
+// (교육 강좌 목록·학습 기록·게시 요청 메뉴는 12/21 민기 결정으로 뺐다. 원본은 backup/nabarou-menus-20261221 브랜치)
 (() => {
   const params = new URLSearchParams(location.search)
   const courseId = params.get('course')
@@ -33,12 +34,9 @@
 
   function frame(kind, body, navigation = true) {
     const prototype = '/assets/pages/prototype/index.html'
-    return `<header class="topbar"><a href="/training" class="logo">WI-Sync</a>
+    return `<header class="topbar"><a href="${prototype}#/home" class="logo">WI-Sync</a>
       <span class="where">${escape(state.course?.process)}</span><div class="spacer"></div>
-      <a href="/training" class="link">교육 강좌</a>
-      <a href="${prototype}#/results" class="link">학습 기록</a>
-      ${state.role === 'admin' ? '<a href="/" class="link">관리자 화면</a>' : ''}
-      ${state.role === 'educator' ? `<a href="${prototype}#/requests" class="link">게시 요청</a>` : ''}</header>
+      <a href="${prototype}#/preview" class="link">미리보기로 돌아가기</a></header>
       <main class="page worker">${navigation ? `<nav class="learn-steps" aria-label="교육 콘텐츠">
         ${Object.entries(labels).filter(([k]) => available(k)).map(([k, label]) =>
           `<span class="${k === kind ? 'now' : ''}">${k === kind ? label : `<a href="#${route(k)}">${label}</a>`}</span>`).join('')}
@@ -197,7 +195,7 @@
   function loadView(kind) {
     if (state.error) {
       return frame(kind, `<p role="alert" class="notice orange">${escape(state.error)}</p>
-        ${state.needsLogin ? '<a class="btn primary" href="/?next=training">로그인</a>' : ''}`)
+        ${state.needsLogin ? '<a class="btn primary" href="/">로그인</a>' : ''}`)
     }
     if (!state.course && !state.catalog) {
       if (!state.loading) {
