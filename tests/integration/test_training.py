@@ -1,4 +1,5 @@
 import io
+from zipfile import ZipFile
 import json
 import os
 import secrets
@@ -114,7 +115,7 @@ class TrainingFlow(unittest.TestCase):
         self.member_password = secrets.token_urlsafe(24)
         env = patch.dict(os.environ, {'WISYNC_DATA_DIR': self.directory.name,
                                      'WISYNC_ADMIN_PASSWORD': self.admin_password,
-                                     'WISYNC_MODEL': '', 'WISYNC_PIPER': '', 'WISYNC_VOICE_MODEL': '',
+                                     'WISYNC_ENABLE_VOICE': '0', 'WISYNC_MODEL': '', 'WISYNC_PIPER': '', 'WISYNC_VOICE_MODEL': '',
                                      'WISYNC_SECURE_COOKIE': '', 'WISYNC_ORIGIN': 'http://testserver'})
         env.start()
         self.addCleanup(env.stop)
@@ -141,6 +142,23 @@ class TrainingFlow(unittest.TestCase):
         response = self.client.post('/api/manuals/sample')
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
+
+    def test_hold_survives_reload_and_blocks_approval(self):
+        doc = self.fixture()
+        step = doc['outline'][0]
+        issue = '원문 확인 필요'
+        step.update(issues=[issue], holds={issue: '현장 담당자 확인 중'})
+        url = '/api/manuals/' + doc['id']
+        payload = {'steps': doc['outline'], 'revision': doc['revision']}
+        saved = self.client.put(url + '/review', json=payload)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        loaded = self.client.get(url).json()
+        self.assertEqual(loaded['outline'][0]['holds'], step['holds'])
+        self.approval(loaded, 422)
+        loaded['outline'][0]['issues'] = []
+        self.approval(loaded, 422)
+        loaded['outline'][0]['holds'] = {}
+        self.approval(loaded)
 
     def test_demo_is_separate_from_evaluation_data(self):
         doc = self.fixture()
@@ -262,7 +280,9 @@ class TrainingFlow(unittest.TestCase):
         video = Path(self.directory.name)/'media'/key/'lesson.mp4'
         raw = subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type',
                                        '-of','csv=p=0',str(video)], text=True)
-        self.assertEqual(set(raw.split()), {'audio','video'})
+        self.assertEqual(set(raw.split()), {'video'})
+        self.assertEqual(course['body']['voice'], 'silent')
+        self.assertEqual(self.client.get(f'/api/courses/{key}/package').status_code, 409)
         clip = self.client.get(f'/api/courses/{key}/video', headers={'Range':'bytes=0-63'})
         self.assertEqual(clip.status_code,206)
         self.assertEqual(len(clip.content),64)
@@ -275,6 +295,13 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(worker.get(f'/api/manuals/{did}/source').status_code,403)
         self.assertEqual(worker.post(f'/api/courses/{key}/publish').status_code,403)
         self.assertEqual(self.client.post(f'/api/courses/{key}/publish').status_code,200)
+        self.assertEqual(worker.get(f'/api/courses/{key}/package').status_code, 403)
+        package = self.client.get(f'/api/courses/{key}/package')
+        self.assertEqual(package.status_code, 200, package.content[:150])
+        with ZipFile(io.BytesIO(package.content)) as archive:
+            self.assertEqual(archive.read('lesson.mp4'), video.read_bytes())
+            self.assertIn('course.js', archive.namelist())
+            self.assertNotIn('source.pdf', archive.namelist())
         public_course = worker.get(f'/api/courses/{key}').json()
         self.assertNotIn('order',public_course['body'])
         self.assertNotIn('correct',public_course['body']['quiz'][0])

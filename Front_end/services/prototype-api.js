@@ -41,6 +41,7 @@ const Api = {
   courses: () => Api.call('/courses'),
   course: (id) => Api.call('/courses/' + encodeURIComponent(id)),
   publish: (id) => Api.call('/courses/' + encodeURIComponent(id) + '/publish', { method: 'POST' }),
+  packageUrl: (id) => '/api/courses/' + encodeURIComponent(id) + '/package',
   player: (id, kind) => `?course=${encodeURIComponent(id)}#/pkg/${kind}`,
   analysis: (id) => `/api/manuals/${encodeURIComponent(id)}/analysis.json`,
   pageImage: (id, page) => `/api/manuals/${encodeURIComponent(id)}/pages/${page}`,
@@ -73,11 +74,6 @@ function mockBanner(what) {
 // 서버(LIVE)에 아직 API가 없는 기능: 숨기지 않고 보여 주되 "서버 기능 없음" 표시를 붙인다(원인을 찾기 쉽게).
 function noApi(what) {
   return LIVE ? `<span class="badge orange no-api" title="서버에 이 기능의 API가 아직 없어요">서버 기능 없음: ${what}</span>` : ''
-}
-
-// 화면 문자열에 사용자 입력을 넣을 때 HTML로 해석되지 않게 바꾼다
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 }
 
 // 날짜(초 단위) → 2026.12.16

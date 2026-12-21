@@ -7,6 +7,10 @@ const PUBLIC_ROUTES = ['/', '/login', '/signup', '/pwfind', '/pwreset']
 
 function render() {
   const path = location.hash.replace('#', '') || '/'
+  if (window.trainingPackage) {
+    if (!path.startsWith('/pkg') || !Pages[path] || (!pkgLearner && path !== '/pkg/who')) return go('/pkg/who')
+    if (path === '/pkg/done' && !pkgState.wrong) return go('/pkg')
+  }
   const page = Pages[path]
 
   if (!page) return go('/') // 없는 주소는 화면 목록으로
