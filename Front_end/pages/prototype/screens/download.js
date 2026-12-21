@@ -98,20 +98,21 @@ Pages['/download'] = {
         ${mockBanner('결과물 묶음 다운로드·7일 뒤 삭제')}
         ${steps(3)}
         <h1>다운로드</h1>
-        <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 처음 받은 날부터 7일 동안 다시 받을 수 있고(다시 받아도 기간은 늘지 않아요), 그다음 서버에서 자동으로 지워져요.</p>
+        <p class="sub">완성된 교육 콘텐츠를 받아 가세요. 받으면 받은 날부터 7일 동안 다시 받을 수 있고(다시 받아도 기간은 늘지 않아요), 그다음 서버에서 자동으로 지워져요. 받지 않으면 올린 날부터 7일 뒤 지워져요.</p>
         <div class="card file-card">
           <span class="doc-icon">🗂️</span>
           <div class="grow">
             <strong>${fileName}</strong>
-            <div class="muted small">판 ${job.rev} · 개정일 ${job.date || '2026-11-20'} · 오프라인 HTML 묶음 · 교육 영상 5장면 · 미니게임 · 퀴즈 ${QUIZ.length}문제 · 약 18MB</div>
+            <div class="muted small">판 ${job.rev} · 개정일 ${job.date || '2026-11-20'} · 오프라인 HTML 묶음 · 교육 영상 5장면 · 미니게임 · 퀴즈 15문항(사후·사전·다시 풀기) · 검수기록.csv · 약 18MB</div>
           </div>
         </div>
         <div class="card">
           <strong>받은 다음에는</strong>
           <ol class="small">
             <li>사내 공유 폴더나 USB로 현장 PC·태블릿에 복사하고, 압축을 풀어 <b>index.html</b>을 열어요. 인터넷이 없어도 돼요.</li>
+            <li>태블릿에서 zip이 열리지 않으면 사내 웹 서버(공유 폴더의 웹 주소)에 풀어 두고 그 주소로 열어요.</li>
             <li>같은 매뉴얼의 <b>구판 묶음은 지워</b> 주세요. 작업자 화면 첫머리에 판·개정일이 보여요.</li>
-            <li>작업자 학습 결과는 우리에게 오지 않아요. 작업자가 <b>"학습 결과 내보내기"</b>로 저장한 파일(CSV)을 모아 주세요.</li>
+            <li>작업자 학습 결과는 우리에게 오지 않아요. 작업자가 <b>"학습 결과 내보내기"</b>로 저장한 CSV를 모아 <b>학습 결과</b> 메뉴에 올리면 표로 모아 봐요.</li>
           </ol>
         </div>
         <div class="notice orange small">⏱ 다운로드하지 않으면 올린 날부터 7일, <b id="countdown">1일 23:59:59</b> 뒤 자동으로 삭제돼요.</div>
