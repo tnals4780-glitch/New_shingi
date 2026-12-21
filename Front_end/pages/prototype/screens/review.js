@@ -16,23 +16,22 @@ function reviewItems() {
   const list = []
   doc.outline.forEach((step, stepIndex) => {
     step.issues.forEach((issue) => {
-      const automatic = issue.startsWith('AI 검수: ')
       const page = (step.locator.match(/(\d+)쪽/) || [])[1]
       // 토크 문제는 규격 칸이 아니라 정리 내용의 "토크 …" 줄에서 값을 고른다 (공정표 단계)
       const torque = /토크/.test(issue) && (step.detail || '').match(/^토크\s+(.+)$/m)
-      const field = !automatic && step.spec ? 'spec' : 'detail'
+      const field = step.spec ? 'spec' : 'detail'
       let candidates, apply
       if (torque) {
         candidates = [[torque[1].trim(), '원문 표 토크 칸 그대로']]
-        apply = (st, v) => { st.detail = st.detail.replace(/^토크\s+.+$/m, () => '토크 ' + v) }
+        apply = (st, v) => { st.detail = st.detail.replace(/^토크\s+.+$/m, '토크 ' + v) }
       } else {
         candidates = [[step[field], field === 'spec' ? '정리한 규격' : '정리한 내용']]
-        if (field === 'detail' && step.quote !== step.detail && step.quote.length <= 1600) candidates.push([step.quote, '원문 문장'])
+        if (field === 'detail' && step.quote !== step.detail) candidates.push([step.quote, '원문 문장'])
         apply = (st, v) => { st[field] = v }
       }
       list.push({
         type: issueType(issue), title: `${stepIndex + 1}단계 · ${step.title}`, page, locator: step.locator,
-        diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply, automatic,
+        reason: step.holds?.[issue], diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply,
       })
     })
   })
@@ -43,7 +42,7 @@ Pages['/review'] = {
   title: '내용 확인',
   render() {
     const s = reviewState
-    if (LIVE && !s.doc) return loadingReview()
+    if (LIVE && (!s.doc || s.doc.id !== Store.job?.id)) return loadingReview()
     const ITEMS = reviewItems()
     if (!ITEMS.length) return emptyReview()
     if (s.index >= ITEMS.length) s.index = 0
@@ -61,7 +60,7 @@ Pages['/review'] = {
           </button>
           ${open ? `<ul class="review-list">${items.map(([r, i]) => `
             <li><button class="item ${i === s.index ? 'sel' : ''} ${s.done.includes(i) ? 'checked' : ''}" data-i="${i}">
-              <div>${s.done.includes(i) ? '✓ ' : s.hold.includes(i) ? '보류 · ' : ''}${esc(r.title)}</div>
+              <div>${s.done.includes(i) ? '✓ ' : (r.reason || s.hold.includes(i)) ? '보류 · ' : ''}${esc(r.title)}</div>
               <div class="diff">${esc(r.diff)}</div>
             </button></li>`).join('')}</ul>` : ''}
         </li>`
@@ -99,18 +98,19 @@ Pages['/review'] = {
             <h2>${esc(item.title)}</h2>
             <div class="notice orange">${LIVE ? esc(item.problem) : `${item.problem}<br><b>${item.diff}</b>`}</div>
             ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
-            <strong class="small">${item.automatic ? '원문과 비교한 뒤 기존 내용을 유지하거나 수정하세요' : '교육에 쓸 값을 눌러 주세요'}</strong>
+            <strong class="small">교육에 쓸 값을 눌러 주세요</strong>
             ${item.candidates.map(([v, from]) => `
               <button class="choice ${s.choice === v ? 'sel' : ''}" data-v="${esc(v)}">
                 <span class="choice-value">${esc(v) || '(비어 있음)'}</span><span class="muted small">${from}</span>
               </button>`).join('')}
+            ${LIVE && item.reason ? `<p class="notice orange">보류 사유 · ${esc(item.reason)}</p>` : ''}
             <input class="choice-input" id="typed" placeholder="직접 입력" />
             <button class="link" id="hold">정할 수 없어요 · 보류(사유 적기)</button>
-            ${s.holding ? `<div class="hold-box"><input class="choice-input" id="holdWhy" placeholder="보류 사유 (필수) 예: 현장 담당자 확인 필요" />
-              ${LIVE ? '<div class="muted small">보류는 아직 서버에 저장되지 않아 이 화면에서만 표시돼요.</div>' : /토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
+            ${s.holding ? `<div class="hold-box"><input class="choice-input" id="holdWhy" maxlength="500" placeholder="보류 사유 (필수) 예: 현장 담당자 확인 필요" />
+              ${LIVE ? '<div class="muted small">사유를 저장합니다. 보류 항목을 해결해야 승인할 수 있어요.</div>' : /토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
               <button class="btn" id="holdOk" disabled>보류하기</button></div>` : ''}
             <div class="grow"></div>
-            <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : item.automatic ? '원문 대조 확인 저장' : '확인하고 다음 항목'}</button>
+            <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : '확인하고 다음 항목'}</button>
           </section>
         </div>
       </main>`
@@ -189,14 +189,30 @@ Pages['/review'] = {
     const why = document.getElementById('holdWhy')
     if (why) why.oninput = () => { document.getElementById('holdOk').disabled = !why.value.trim() }
     const hok = document.getElementById('holdOk')
-    if (hok) hok.onclick = () => { s.hold.push(s.index); nextItem() }
+    if (hok) hok.onclick = async () => {
+      if (!LIVE) { s.hold.push(s.index); return nextItem() }
+      if (s.busy || !why.value.trim()) return
+      const item = ITEMS[s.index]
+      const steps = structuredClone(s.doc.outline)
+      const step = steps[item.stepIndex]
+      step.holds = { ...step.holds, [item.issue]: why.value.trim() }
+      s.busy = true
+      rerender()
+      try {
+        s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
+        s.index = Math.max(0, reviewItems().findIndex(entry => !entry.reason))
+        s.error = ''
+      } catch (err) { s.error = err.message }
+      finally { s.busy = false; s.holding = false; s.choice = null; if (location.hash === '#/review') rerender() }
+    }
     document.getElementById('next').onclick = async () => {
       if (!LIVE) { s.done.push(s.index); nextItem(); return }
       // 고른 값을 단계에 넣고, 이 확인 문구를 지운 뒤 저장
       const item = ITEMS[s.index]
-      const steps = s.doc.outline.map((st) => ({ ...st, issues: [...st.issues] }))
+      const steps = structuredClone(s.doc.outline)
       const step = steps[item.stepIndex]
       item.apply(step, s.choice)
+      if (step.holds) delete step.holds[item.issue]
       step.issues = step.issues.filter((t) => t !== item.issue)
       s.busy = true; s.error = ''; rerender()
       try {
@@ -218,6 +234,7 @@ function friendlyError(message) {
   const names = { spec: '규격', part: '부품', tool: '공구', condition: '적용 조건', direction: '방향', caution: '주의사항' }
   return String(message).replace(/\b(spec|part|tool|condition|direction|caution) 항목/g, (_, k) => `${names[k]} 칸`)
 }
+
 // ---- 서버 연결용 보조 화면 ----
 function loadingReview() {
   return `${header()}<main class="page">${steps(1)}<h1>내용 확인</h1><p class="sub" id="reviewMsg">매뉴얼을 불러오는 중…</p></main>`
@@ -238,15 +255,12 @@ function emptyReview() {
       ${steps(1)}
       <h1>내용 확인</h1>
       <p class="sub">${esc(doc.process)} · ${esc(doc.version)} · 작업 단계 ${doc.outline.length}개</p>
-      ${doc.error ? `<div class="notice orange">${esc(doc.error)}</div>` : ''}
-      ${doc.mode === 'demo' ? '<p class="muted">시연 모드입니다. AI 자동 대조 없이 담당자가 원문을 확인합니다.</p>' : ''}
-      <div class="notice green">원문과 작업 단계를 대조한 뒤 승인하세요. 승인하면 검수 결과를 JSON으로 저장하고 콘텐츠 생성을 시작합니다.</div>
-      <ol class="preview-list">${doc.outline.map((st) => `<li><strong>${esc(st.title)}</strong> <span class="muted small">${esc(st.locator)}</span><p>${esc(st.quote)}</p></li>`).join('')}</ol>
-      ${doc.analysis_available ? `<a class="link" href="${Api.analysis(doc.id)}">승인본 JSON 다운로드</a>` : ''}
+      <div class="notice green">확인이 필요한 항목이 없어요. 정리된 단계를 승인하면 교육 영상·미니게임·퀴즈를 만들어요.</div>
+      <ol class="preview-list">${doc.outline.map((st) => `<li>${esc(st.title)} <span class="muted small">${esc(st.locator)}</span></li>`).join('')}</ol>
       ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
       <div class="bottom-btns">
         <a href="#/edit" class="btn big">전체 내용 보기·수정</a>
-        <button class="btn primary big" id="approve" ${s.busy || !doc.outline.length ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
+        <button class="btn primary big" id="approve" ${s.busy ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
       </div>
     </main>`
 }

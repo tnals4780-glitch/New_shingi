@@ -2,6 +2,10 @@
 
 // ── 다크 모드 (화면 테마 전환) ──────────────────────────────
 // 처음에는 기기 설정(밝게/어둡게)을 따르고, 사용자가 버튼을 누르면 그 선택을 이 브라우저에 기억한다.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
 const THEME_KEY = 'wisync-theme'
 let chosenTheme = null // 저장소를 못 쓰는 환경에서도 이번 화면에서는 고른 값이 유지되게
 function currentTheme() {
@@ -35,17 +39,12 @@ document.addEventListener('click', (e) => {
 // 로그인 후 머리글
 function header() {
   const c = Store.company || { name: '' }
-  const manager = !LIVE || c.role === 'admin'
   const on = (p) => (location.hash.startsWith('#' + p) ? 'active' : '')
   return `
     <header class="topbar">
-      <a href="${manager ? '#/home' : '/training'}" class="logo">WI-Sync</a>
-      ${c.name ? `<span class="role">${c.name}</span>` : ''}
-      <nav class="menu">${manager ? `<a href="#/home" class="${on('/home') || on('/me') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a>` : ''}
-        ${LIVE ? `<a href="/training">교육 강좌</a>
-          <a href="#/results" class="${on('/results')}">학습 기록</a>
-          ${manager ? `<a href="#/accounts" class="${on('/accounts')}">계정 관리</a>` : ''}
-          ${c.role !== 'learner' ? `<a href="#/requests" class="${on('/requests')}">게시 요청</a>` : ''}` : ''}</nav>
+      <a href="#/home" class="logo">WI-Sync</a>
+      ${c.name ? `<span class="role">${esc(c.name)}</span>` : ''}
+      <nav class="menu"><a href="#/home" class="${on('/home') || on('/me') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">${LIVE && c.role !== 'admin' ? '교육 강좌' : '변환 작업'}</a></nav>
       <div class="spacer"></div>
       <a href="#/me" class="me" id="meLink" title="내 정보">${esc(c.manager || '')} 님</a>
       <a href="#/login" class="logout" id="logout">로그아웃</a>
@@ -63,6 +62,7 @@ function steps(current) {
 
 // 7일 임시 보관 안내 띠
 function noStoreBanner() {
+  if (LIVE) return ''
   return `<div class="notice blue small">🔒 올린 매뉴얼과 만든 자료는 서버에 최대 7일만 임시 보관하고 자동 삭제해요. 받으면 받은 날부터, 받지 않으면 올린 날부터 7일이에요. 작업은 올린 본인만 볼 수 있어요.</div>`
 }
 
@@ -73,10 +73,5 @@ function ph(label, cls = '') {
 // 로그아웃 버튼 연결 (로그인 후 화면마다 호출)
 function bindLogout() {
   const el = document.getElementById('logout')
-  if (el) el.onclick = async (event) => {
-    event.preventDefault()
-    if (LIVE) await Api.logout()
-    sessionStorage.clear()
-    go('/login')
-  }
+  if (el) el.onclick = () => { if (LIVE) Api.logout(); sessionStorage.clear() }
 }

@@ -12,7 +12,7 @@ Pages['/upload'] = {
           <label class="drop" id="drop">
             <input type="file" id="file" accept="application/pdf" hidden />
             <span id="dropText">PDF를 끌어 놓거나 눌러서 고르세요<br />
-              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하${LIVE ? '' : ' · 서버에 최대 7일 임시 보관'}</span></span>
+              <span class="muted small">텍스트형 PDF · 50MB·500쪽 이하 · ${LIVE ? '사내 서버에 저장' : '서버에 최대 7일 임시 보관'}</span></span>
           </label>
           <div class="card form">
             <label>매뉴얼 이름<input id="name" placeholder="예: 판넬 조립 작업지침서" /></label>
@@ -54,11 +54,12 @@ ${LIVE ? '' : `
         return
       }
       $('error').textContent = ''
+      const automaticName = fileName.replace(/\.pdf$/i, '')
       fileName = f.name
       picked = f
       $('drop').classList.add('has-file')
       $('dropText').innerHTML = `📄 ${esc(f.name)}<br><span class="muted small">눌러서 다른 파일 고르기</span>`
-      if (!$('name').value) $('name').value = f.name.replace(/\.pdf$/i, '')
+      if (!$('name').value || $('name').value === automaticName) $('name').value = f.name.replace(/\.pdf$/i, '')
       check()
     }
     $('file').onchange = (e) => pickFile(e.target.files[0])
@@ -72,10 +73,11 @@ ${LIVE ? '' : `
       $('submit').hidden = true
       $('progress').hidden = false
       $('bar').style.width = '30%'
-      $('progressText').textContent = 'PDF의 작업 단계와 사진을 추출하고 원문·이미지를 자동 대조하는 중…'
+      $('progressText').textContent = 'PDF 올리고 텍스트·표·작업 단계를 정리하는 중…'
       const form = new FormData()
       form.append('process', $('name').value.trim())
       form.append('version', $('rev').value.trim())
+      form.append('revision_date', $('date').value)
       form.append('file', picked)
       try {
         const m = await Api.upload(form)

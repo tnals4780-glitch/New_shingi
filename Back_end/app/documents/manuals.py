@@ -33,7 +33,7 @@ def dashboard_step(item):
                 ordered=item.ordered, issues=item.issues, **fields)
 
 
-def upload(repo, files, model, process, version, filename, source, previous=None, *, vision=None):
+def upload(repo, files, model, process, version, filename, source, previous=None, *, vision=None, revision_date=None):
     key, created = uuid4().hex, time.time()
     old = repo.manual(previous) if previous else None
     if previous and not old:
@@ -92,10 +92,10 @@ def upload(repo, files, model, process, version, filename, source, previous=None
         status, error = 'unreadable', str(exc)
     try:
         with repo.connect(write=True) as db:
-            db.execute('''INSERT INTO manuals (id,family,version,process,filename,source,sections,outline,assets,status,mode,error,created)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            db.execute('''INSERT INTO manuals (id,family,version,process,filename,source,sections,outline,assets,status,mode,error,created,revision_date)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                        (key, family, version, process, filename, source, dump(sections), dump(steps), dump(assets),
-                        status, 'local' if model else 'demo', error, created))
+                        status, 'local' if model else 'demo', error, created, revision_date))
     except sqlite3.IntegrityError as exc:
         rmtree(folder, ignore_errors=True)
         raise InputError('이미 등록된 개정 번호입니다.') from exc

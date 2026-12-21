@@ -3,6 +3,7 @@
 Pages['/signup'] = {
   title: '회원가입',
   render() {
+    if (LIVE) return '<main class="page narrow"><h1>회원가입</h1><p>계정은 사내 관리자가 발급합니다.</p><a class="btn" href="#/login">로그인</a></main>'
     return `
       <main class="login">
         ${themeToggle('float')}
@@ -31,6 +32,7 @@ Pages['/signup'] = {
       </main>`
   },
   mount() {
+    if (LIVE) return
     const $ = (id) => document.getElementById(id)
     const fail = (msg) => ($('error').textContent = msg)
     const boxes = [...document.querySelectorAll('.ag')]

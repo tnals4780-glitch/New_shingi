@@ -10,19 +10,19 @@ Pages['/home'] = {
     const next = { failed: '/upload', review: '/review', preview: '/preview', ready: '/download', downloaded: '/download' }
     const tone = { waiting: 'blue', making: 'blue', converting: 'blue', failed: 'red', review: 'yellow', preview: 'purple', ready: 'green', downloaded: 'gray' }
     const btn = { failed: '다시 올리기', review: '이어서 하기', preview: '이어서 하기', ready: '다운로드', downloaded: '다시 받기' }
-    const jobs = SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id))
-    const ask = SAMPLE_JOBS.find((j) => j.id === homeState.asking)
+    const jobs = LIVE ? [] : SAMPLE_JOBS.filter((j) => !homeState.deleted.includes(j.id))
+    const ask = LIVE ? null : SAMPLE_JOBS.find((j) => j.id === homeState.asking)
     return `
       ${header()}
       <main class="page">
         <div class="title-row">
           <div>
             <h1>변환 작업</h1>
-            <p class="sub">${LIVE ? '작업지침서를 올리고 검수해 교육 영상·미니게임·퀴즈를 만드세요.' : '작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.'}</p>
+            <p class="sub">작업지침서 PDF를 올리면 교육 영상·미니게임·퀴즈가 든 오프라인 HTML 묶음으로 바꿔 드려요.</p>
           </div>
           <a href="#/upload" class="btn primary big">+ 새 매뉴얼 변환</a>
         </div>
-        ${LIVE ? '' : noStoreBanner()}
+        ${noStoreBanner()}
         ${homeState.done ? `<div class="notice green small" role="status">${homeState.done}</div>` : ''}
         ${LIVE ? '<ul class="list" id="jobs"><li class="list-row muted">불러오는 중…</li></ul>' : jobs.length ? `<ul class="list">
           ${jobs.map((j) => `
@@ -36,7 +36,7 @@ Pages['/home'] = {
               <button class="link del" data-id="${j.id}" aria-label="${j.name} 삭제">삭제</button>
             </li>`).join('')}
         </ul>` : `<div class="empty card"><strong>아직 변환한 매뉴얼이 없어요</strong><p class="muted">PDF를 올리면 여기에서 진행 상태를 볼 수 있어요.</p><a href="#/upload" class="btn primary">+ 새 매뉴얼 변환</a></div>`}
-        ${LIVE ? '' : '<p class="muted small">받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요. 기다리지 않고 지우려면 "삭제"를 누르세요.</p>'}
+        <p class="muted small">${LIVE ? '작업은 사내 서버에 보관됩니다.' : `받은 작업은 받은 날부터 7일, 받지 않은 작업(실패·확인 중 포함)은 올린 날부터 7일 뒤 서버에서 지워지고 목록에서 사라져요. "다시 받기"를 해도 기간은 늘어나지 않아요.${LIVE ? '' : ' 기다리지 않고 지우려면 "삭제"를 누르세요.'}`}</p>
       </main>
       ${ask ? `
       <div class="modal-back" role="dialog" aria-modal="true" aria-labelledby="delTitle">
@@ -69,11 +69,11 @@ Pages['/home'] = {
       const rows = await Api.manuals()
       if (!document.body.contains(box)) return
       box.innerHTML = rows.length ? rows.map((m) => {
-        const st = MANUAL_STATUS[m.status] || { label: m.status, tone: 'gray', next: '/review', btn: '열기' }
+        const st = MANUAL_STATUS[m.status] || { label: esc(m.status), tone: 'gray', next: '/review', btn: '열기' }
         return `
           <li class="list-row">
             <span class="doc-icon">📄</span>
-            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${ymd(m.created)} · ${esc(m.filename)}</div></div>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)}</div></div>
             <span class="badge ${st.tone}">${st.label}</span>
             <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
           </li>`
