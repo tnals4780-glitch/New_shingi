@@ -2,7 +2,7 @@
 // 서버 연결 시(LIVE): 이 매뉴얼로 만든 가장 최근 강좌(GET /api/courses → /api/courses/{id})를 보여 준다.
 //   만드는 중이면 몇 초마다 다시 불러온다. 자막 고치기는 아직 저장 API가 없어 화면에서만 바뀐다.
 function freshPreview() {
-  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false, confirmed: false }
+  return { tab: 'video', scene: LIVE ? 0 : 2, editing: false, captions: null, course: null, error: '', loaded: false, confirmed: false, confirming: false, why: '' }
 }
 let previewState = freshPreview()
 
@@ -101,8 +101,9 @@ Pages['/preview'] = {
               <ul class="small check-list">
                 <li>✓ 확인 항목 모두 처리 · 수치 항목 보류 없음</li>
                 <li>✓ 화면 넘침 없음 · 음성·화면 맞음 · 퀴즈 근거 확인</li>
-                ${s.confirmed ? '<li>✓ 원문과 다른 수정 값 확정함 (퀴즈 1번 45 N·m)</li>' : `<li class="bad">⚠ 원문과 다른 수정 값 1개 · 퀴즈 1번 정답 45 N·m (원문 40 N·m)
-                  <div class="check-btns"><a href="#/edit" class="link" id="fixGo" data-edit="quiz">고치러 가기 ›</a><button class="link" id="confirmVal">원문과 다르지만 이 값으로 확정</button></div></li>`}
+                ${s.confirmed ? `<li>✓ 원문과 다른 수정 값 확정함 (퀴즈 1번 45 N·m · 사유: ${esc(s.why)})</li>` : `<li class="bad">⚠ 원문과 다른 수정 값 1개 · 퀴즈 1번 정답 45 N·m (원문 40 N·m)
+                  <div class="check-btns"><a href="#/edit" class="link" id="fixGo" data-edit="quiz">고치러 가기 ›</a><button class="link" id="confirmVal">원문과 다르지만 이 값으로 확정</button></div>
+                  ${s.confirming ? '<div class="hold-box" id="whyBox"><input class="choice-input" id="confirmWhy" placeholder="확정 사유 (필수) 예: 12쪽 개정 표 기준" /><span class="muted small">사유·확정한 사람·일시는 결과물 안 검수기록.csv에 남아요.</span><button class="btn" id="confirmOk" disabled>이 값으로 확정</button></div>' : ''}</li>`}
               </ul>
             </div>`}
             <div class="bottom-btns side-btns">
@@ -133,7 +134,11 @@ Pages['/preview'] = {
     if (save) save.onclick = () => { s.captions[s.scene] = document.getElementById('capInput').value; s.editing = false; render() }
     document.querySelectorAll('[data-edit]').forEach((a) => (a.onclick = () => { editState.tab = a.dataset.edit; editState.sel = 0 }))
     const cv = document.getElementById('confirmVal')
-    if (cv) cv.onclick = () => { s.confirmed = true; render() } // 누른 사람·일시를 남긴다
+    if (cv) cv.onclick = () => { s.confirming = !s.confirming; render() }
+    const cw = document.getElementById('confirmWhy')
+    if (cw) cw.oninput = () => { document.getElementById('confirmOk').disabled = !cw.value.trim() }
+    const co = document.getElementById('confirmOk')
+    if (co) co.onclick = () => { s.why = cw.value.trim(); s.confirmed = true; s.confirming = false; render() } // 사유·누른 사람·일시를 검수 기록에 남긴다
     document.getElementById('done').onclick = () => go('/download')
   },
 }
