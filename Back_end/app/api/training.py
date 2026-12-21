@@ -187,6 +187,16 @@ def manual_detail(key: str, user=Depends(admin), training=Depends(service)):
     return public_manual(require_manual(training, key), training.files)
 
 
+@routes.delete('/manuals/{key}')
+def delete_manual(key: str, user=Depends(admin), training=Depends(service)):
+    try:
+        return training.delete_manual(key)
+    except LookupError as exc:
+        raise HTTPException(404, '지침서를 찾을 수 없습니다.') from exc
+    except InputError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @routes.get('/manuals/{key}/source')
 def source_file(key: str, user=Depends(admin), training=Depends(service)):
     document = require_manual(training, key)
