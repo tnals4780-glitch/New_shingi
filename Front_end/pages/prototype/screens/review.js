@@ -33,6 +33,7 @@ function reviewItems() {
       list.push({
         type: issueType(issue), title: `${stepIndex + 1}단계 · ${step.title}`, page, locator: step.locator,
         diff: issue, problem: issue, source: step.quote, candidates, stepIndex, issue, apply, automatic,
+        held: (step.holds || {})[issue] || '', image: step.image || '',
       })
     })
   })
@@ -47,8 +48,17 @@ Pages['/review'] = {
     const ITEMS = reviewItems()
     if (!ITEMS.length) return emptyReview()
     if (s.index >= ITEMS.length) s.index = 0
+    // 서버에 저장된 보류(holds)는 다시 열어도 보류로 보인다
+    if (LIVE) s.hold = ITEMS.map((r, i) => (r.held ? i : -1)).filter((i) => i >= 0)
     const item = ITEMS[s.index]
     const left = ITEMS.length - s.done.length - s.hold.length
+    const keep = LIVE
+      ? `${leftLabel(s.doc)}${s.doc.can_extend && s.doc.days_left <= 1 ? ' · <button class="link" id="extend">7일 연장</button>' : ''}`
+      : s.extended ? '8일 뒤 자동 삭제' : '<b class="del-soon">내일 자동 삭제</b> · <button class="link" id="extend">7일 연장</button>'
+    // 쪽 그림을 만들 수 없는 원문(TXT 등)은 이 단계에 연결한 사진을 대신 보여 준다
+    const picture = !LIVE ? ph('작업 그림', 'tall')
+      : item.image ? `<div class="source-view"><img class="page-image" src="${Api.photo(s.doc.id, item.image)}" alt="${esc(item.title)} 작업 사진" /></div>`
+      : '<p class="muted small">이 원문에는 쪽 그림이 없어요. PDF로 올리거나 "전체 내용 보기·수정"에서 이 단계에 사진을 연결하면 여기에 보여요.</p>'
     const cur = item.type
     const group = (g) => {
       const items = ITEMS.map((r, i) => [r, i]).filter(([r]) => r.type === g.type)
@@ -75,7 +85,7 @@ Pages['/review'] = {
             <h1>내용 확인</h1>
             <p class="sub">확인이 필요한 항목만 골라 보여 드려요. 원문과 비교해 맞는 값을 눌러 주세요.</p>
           </div>
-          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><span class="small keep" id="keep">${s.extended ? '8일 뒤 자동 삭제' : '<b class="del-soon">내일 자동 삭제</b> · <button class="link" id="extend">7일 연장</button>'}</span><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a></div>
+          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><span class="small keep" id="keep">${keep}</span><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a></div>
         </div>
         <div class="review">
           <ul class="groups">${REVIEW_GROUPS.map(group).join('')}</ul>
@@ -90,7 +100,7 @@ Pages['/review'] = {
                  <div class="highlight">${esc(item.source)}</div>`
               : `<div class="paper">
               <div class="line w60"></div><div class="line"></div><div class="line w80"></div>
-              ${ph(LIVE ? '작업 그림 (서버 기능 없음: 이 원문은 쪽 그림을 받을 수 없어요)' : '작업 그림', 'tall')}
+              ${picture}
               <div class="highlight">${esc(item.source)}</div>
               <div class="line w70"></div>
             </div>`}
@@ -107,7 +117,7 @@ Pages['/review'] = {
             <input class="choice-input" id="typed" placeholder="직접 입력" />
             <button class="link" id="hold">정할 수 없어요 · 보류(사유 적기)</button>
             ${s.holding ? `<div class="hold-box"><input class="choice-input" id="holdWhy" placeholder="보류 사유 (필수) 예: 현장 담당자 확인 필요" />
-              ${LIVE ? '<div class="muted small">보류는 아직 서버에 저장되지 않아 이 화면에서만 표시돼요.</div>' : /토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
+              ${/토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
               <button class="btn" id="holdOk" disabled>보류하기</button></div>` : ''}
             <div class="grow"></div>
             <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : item.automatic ? '원문 대조 확인 저장' : '확인하고 다음 항목'}</button>
@@ -183,14 +193,35 @@ Pages['/review'] = {
       document.getElementById('next').disabled = s.choice === null
       document.querySelectorAll('.choice').forEach((c) => c.classList.remove('sel'))
     }
-    const ex = document.getElementById('extend'); if (ex) ex.onclick = () => { s.extended = true; rerender() }
+    const ex = document.getElementById('extend')
+    if (ex) ex.onclick = async () => {
+      if (!LIVE) { s.extended = true; rerender(); return }
+      ex.disabled = true
+      try { s.doc = await Api.extend(s.doc.id); s.error = '' } catch (err) { s.error = err.message }
+      rerender()
+    }
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
     // 보류: 사유를 적어야 보류할 수 있다. 수치 항목은 보류하면 다운로드가 막힌다고 함께 알린다 (서버 연결 시엔 화면에서만 보류)
     document.getElementById('hold').onclick = () => { s.holding = !s.holding; rerender() }
     const why = document.getElementById('holdWhy')
     if (why) why.oninput = () => { document.getElementById('holdOk').disabled = !why.value.trim() }
     const hok = document.getElementById('holdOk')
-    if (hok) hok.onclick = () => { s.hold.push(s.index); nextItem() }
+    if (hok) hok.onclick = async () => {
+      if (!LIVE) { s.hold.push(s.index); nextItem(); return }
+      // 서버에 보류 사유를 저장한다(단계의 holds). 보류가 남아 있으면 승인할 수 없다.
+      const item = ITEMS[s.index]
+      const steps = s.doc.outline.map((st) => ({ ...st, holds: { ...(st.holds || {}) } }))
+      steps[item.stepIndex].holds[item.issue] = why.value.trim().slice(0, 500)
+      s.busy = true; s.error = ''; rerender()
+      try {
+        s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
+        s.busy = false; s.holding = false
+        const next = reviewItems().findIndex((r) => !r.held)
+        if (next === -1) s.error = '남은 항목은 모두 보류했어요. 보류를 풀려면 목록에서 항목을 눌러 확인해 주세요.'
+        else s.index = next
+      } catch (err) { s.busy = false; s.error = friendlyError(err.message) }
+      rerender()
+    }
     document.getElementById('next').onclick = async () => {
       if (!LIVE) { s.done.push(s.index); nextItem(); return }
       // 고른 값을 단계에 넣고, 이 확인 문구를 지운 뒤 저장
@@ -199,6 +230,7 @@ Pages['/review'] = {
       const step = steps[item.stepIndex]
       item.apply(step, s.choice)
       step.issues = step.issues.filter((t) => t !== item.issue)
+      if (step.holds && step.holds[item.issue] !== undefined) { step.holds = { ...step.holds }; delete step.holds[item.issue] }
       s.busy = true; s.error = ''; rerender()
       try {
         s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
