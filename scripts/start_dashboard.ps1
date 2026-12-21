@@ -3,29 +3,81 @@ param([switch]$Launch, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $dashboard = 'http://127.0.0.1:8765'
 $login = "$dashboard/"
-function Open-WISyncDashboard {
-    param([string]$Address, [bool]$CheckOnly = $false, [int]$Attempts = 1)
-    $healthUrl = "$($Address.TrimEnd('/'))/api/health"
-    for ($attempt = 0; $attempt -lt $Attempts; $attempt++) {
-        try {
-            $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUrl -TimeoutSec 2
-        } catch {
-            if ($attempt -eq $Attempts - 1) { throw }
-            Start-Sleep -Milliseconds 500
-            continue
-        }
-        if ($response.Headers['X-WISync-Dashboard'] -ne 'manual-delete-v1') {
-            throw 'A previous WI-Sync server is using port 8765. Stop it, then run Start-WI-Sync.bat again.'
-        }
-        if (-not $CheckOnly) { Start-Process $Address }
-        return
+function Test-LocalPortListening {
+    # A closed loopback port can look like a timeout, so read the listener table instead of connecting.
+    param([int]$Port)
+    foreach ($listener in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
+        if ($listener.Port -eq $Port -and $listener.Address.ToString() -in '127.0.0.1', '0.0.0.0', '::') { return $true }
+    }
+    return $false
+}
+function Assert-WISyncServer {
+    # Also runs inside the browser job, so it must not call other functions in this script.
+    param([string]$Address)
+    $healthUrl = "$Address/api/health"
+    $retry = 'then run Start-WI-Sync.bat again.'
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri $healthUrl -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+    } catch {
+        # Exception messages are localized, so report the status code or the error name instead.
+        $code = $_.Exception.Response.StatusCode
+        $reason = if ($code) { "HTTP $([int]$code)" } elseif ($_.Exception.Status) { $_.Exception.Status } else { 'invalid answer' }
+        throw "A program is using $Address but $healthUrl did not return HTTP 200 ($reason). Stop that program, $retry"
+    }
+    if ($response.StatusCode -ne 200) {
+        throw "A program is using $Address but $healthUrl returned HTTP $($response.StatusCode). Stop that program, $retry"
+    }
+    if ($response.Headers['X-WISync-Dashboard'] -ne 'manual-delete-v1') {
+        throw "A previous WI-Sync server or another program is using $Address. Stop it, $retry"
+    }
+    try { $health = $response.Content | ConvertFrom-Json } catch { $health = $null }
+    if ($health.status -ne 'ok') {
+        throw "The server at $Address did not report status 'ok' as JSON. Stop it, $retry"
+    }
+    if ($health.mode -ne 'local') {
+        throw "The WI-Sync server at $Address runs in '$($health.mode)' mode, not 'local'. Stop it, $retry"
     }
 }
+function Get-OllamaTags {
+    # Returns $null when Ollama is not running or does not answer.
+    param([int]$Port)
+    if (-not (Test-LocalPortListening $Port)) { return $null }
+    try { return Invoke-RestMethod "http://127.0.0.1:$Port/api/tags" -TimeoutSec 5 } catch { return $null }
+}
+function Write-ReuseWarnings {
+    # The running server keeps its own settings; this only checks what this launcher would use.
+    [CmdletBinding()]
+    param([string]$ModelApi, [string]$Model, [int]$Port)
+    if ($ModelApi -ne 'ollama') {
+        Write-Warning "Model not verified: WISYNC_MODEL_API is '$ModelApi', so the Ollama check was skipped."
+    } else {
+        $tags = Get-OllamaTags $Port
+        if ($null -eq $tags) {
+            Write-Warning "Ollama does not answer at http://127.0.0.1:$Port. AI features may fail. Run scripts\start.ps1 to start it."
+        } elseif ($Model -notin @($tags.models.name)) {
+            Write-Warning "Model $Model is missing at http://127.0.0.1:$Port. AI features may fail. Run scripts\download_models.ps1."
+        }
+    }
+    Write-Host 'The image recognition (Vision) setting of the running server cannot be checked from here.'
+}
 if ($Launch) {
-    try { $health = Invoke-RestMethod "$dashboard/api/health" -TimeoutSec 2 } catch { $health = $null }
-    if ($health.status -eq 'ok') {
-        Open-WISyncDashboard -Address $login -CheckOnly ([bool]$NoBrowser)
-        Write-Host "WI-Sync: $login"
+    $modelApi = if ($env:WISYNC_MODEL_API) { $env:WISYNC_MODEL_API } else { 'ollama' }
+    $model = if ($env:WISYNC_MODEL) { $env:WISYNC_MODEL } else { 'qwen3:4b' }
+    $port = if ($env:WISYNC_MODEL_PORT) { $env:WISYNC_MODEL_PORT } else { '11435' }
+    if (Test-LocalPortListening ([uri]$dashboard).Port) {
+        Assert-WISyncServer $dashboard
+        Write-Host "WI-Sync: $login (already running)"
+        Write-ReuseWarnings -ModelApi $modelApi -Model $model -Port $port -WarningVariable warnings
+        if (-not $NoBrowser) {
+            try { Start-Process $login } catch {
+                Write-Warning "The browser did not open: $($_.Exception.Message) Open $login yourself." -WarningVariable +warnings
+            }
+            # Start-WI-Sync.bat sets this so its window stays open until the warnings are read.
+            if ($warnings -and $env:WISYNC_PAUSE_ON_WARNING) {
+                Write-Host 'Read the warning above, then press any key to close this window.'
+                & $env:ComSpec /c 'pause >nul'
+            }
+        }
         return
     }
 }
@@ -54,12 +106,14 @@ try {
     if (-not $env:WISYNC_FONT) { $env:WISYNC_FONT = Join-Path $env:WINDIR 'Fonts\malgun.ttf' }
     if ($Launch) {
         $env:WISYNC_ENABLE_VOICE = '0'
-        $port = if ($env:WISYNC_MODEL_PORT) { $env:WISYNC_MODEL_PORT } else { '11435' }
         $ollamaUrl = "http://127.0.0.1:$port"
         if ($env:WISYNC_MODEL_API -eq 'ollama') {
-            try { $tags = Invoke-RestMethod "$ollamaUrl/api/tags" -TimeoutSec 2 } catch { $tags = $null }
+            $tags = Get-OllamaTags $port
+            if ($null -eq $tags -and (Test-LocalPortListening $port)) {
+                throw "A program is using port $port but does not answer as Ollama at $ollamaUrl. Stop it, then retry."
+            }
             if ($null -eq $tags) {
-                $ollama = Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue
+                $ollama = Get-Command ollama.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
                 $exe = if ($ollama) { $ollama.Source } else { Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe' }
                 if (-not (Test-Path -LiteralPath $exe)) { throw 'Ollama is missing. Run scripts\setup.ps1 first.' }
                 $env:OLLAMA_HOST = "127.0.0.1:$port"
@@ -69,13 +123,13 @@ try {
                     $env:OLLAMA_MODELS = $projectStore
                 }
                 $server = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru
-                for ($attempt = 0; $attempt -lt 25; $attempt++) {
-                    try { $tags = Invoke-RestMethod "$ollamaUrl/api/tags" -TimeoutSec 2 } catch { $tags = $null }
-                    if ($tags -or $server.HasExited) { break }
+                for ($attempt = 0; $attempt -lt 120; $attempt++) {
+                    $tags = Get-OllamaTags $port
+                    if ($null -ne $tags -or $server.HasExited) { break }
                     Start-Sleep -Milliseconds 500
                 }
             }
-            if ($null -eq $tags) { throw "Ollama did not start at $ollamaUrl." }
+            if ($null -eq $tags) { throw "Ollama did not start at $ollamaUrl. Run scripts\start.ps1 to see the error, then retry." }
             if ($env:WISYNC_MODEL -notin @($tags.models.name)) {
                 throw "Model $env:WISYNC_MODEL is missing at $ollamaUrl. Start Ollama with the model installed, then retry."
             }
@@ -83,6 +137,8 @@ try {
                 $env:WISYNC_VISION_MODEL -notin @($tags.models.name)) {
                 Write-Warning "Image recognition model is missing. Pull $env:WISYNC_VISION_MODEL on Ollama at $ollamaUrl."
             }
+        } else {
+            Write-Warning "Model not verified: WISYNC_MODEL_API is '$modelApi', so the Ollama check was skipped."
         }
         if (-not $env:WISYNC_FFMPEG -and -not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
             $bundle = 'ai\models\video\ffmpeg-9.1-essentials_build\bin\ffmpeg.exe'
@@ -92,14 +148,29 @@ try {
             }
         }
         if (-not $NoBrowser) {
-            $browserJob = Start-Job -ArgumentList $login, $false, 30 -ScriptBlock ${function:Open-WISyncDashboard}
+            $browserJob = Start-Job -ArgumentList $dashboard, $login, ${function:Assert-WISyncServer}.ToString() -ScriptBlock {
+                param($Address, $Login, $AssertSource)
+                $ErrorActionPreference = 'Stop'
+                $assert = [scriptblock]::Create($AssertSource)
+                for ($attempt = 1; ; $attempt++) {
+                    try { & $assert $Address; break } catch { if ($attempt -ge 30) { throw } }
+                    Start-Sleep -Milliseconds 500
+                }
+                Start-Process $Login
+            }
         }
     }
     Write-Host "WI-Sync: $login (Ctrl+C to stop)"
     & $python -m uvicorn Back_end.app.main:app --host 127.0.0.1 --port 8765 --no-proxy-headers
     if ($LASTEXITCODE -ne 0) { throw 'Dashboard server stopped with an error.' }
 } finally {
-    if ($browserJob) { Remove-Job -Job $browserJob -Force }
+    if ($browserJob) {
+        # A job that is still running was cut short by a normal stop; only a real failure is worth a warning.
+        if ($browserJob.State -eq 'Failed') {
+            Write-Warning "The browser did not open: $($browserJob.ChildJobs[0].JobStateInfo.Reason.Message)"
+        }
+        Remove-Job -Job $browserJob -Force
+    }
     $env:WISYNC_ADMIN_PASSWORD = $originalPassword
     Pop-Location
 }
