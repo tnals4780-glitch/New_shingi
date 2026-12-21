@@ -49,6 +49,23 @@ class Training:
         self.windows_voice = windows_voice
         self.vision = vision
 
+    def delete_manual(self, manual_id):
+        """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
+        with self.repo.connect(write=True) as db:
+            if not db.execute('SELECT 1 FROM manuals WHERE id=?', (manual_id,)).fetchone():
+                raise LookupError('지침서를 찾을 수 없습니다.')
+            if db.execute("SELECT 1 FROM courses WHERE manual=? AND status='generating'", (manual_id,)).fetchone():
+                raise InputError('콘텐츠를 만드는 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도해 주세요.')
+            courses = [row['id'] for row in db.execute('SELECT id FROM courses WHERE manual=?', (manual_id,))]
+            db.execute('DELETE FROM results WHERE course IN (SELECT id FROM courses WHERE manual=?)', (manual_id,))
+            db.execute('DELETE FROM publication_requests WHERE manual=?', (manual_id,))
+            db.execute('DELETE FROM courses WHERE manual=?', (manual_id,))
+            db.execute('DELETE FROM approved_snapshots WHERE manual=?', (manual_id,))
+            db.execute('DELETE FROM manuals WHERE id=?', (manual_id,))
+        for key in (manual_id, *courses):
+            rmtree(self.files / key, ignore_errors=True)
+        return {'ok': True, 'courses': len(courses)}
+
     def queue(self, manual, options):
         key = uuid4().hex
         kinds = [options.kind] if options.kind else list(KINDS)
