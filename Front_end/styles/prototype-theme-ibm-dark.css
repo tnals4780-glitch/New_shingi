@@ -39,6 +39,10 @@
 [data-theme="dark"] .btn:hover { background: var(--primary); border-color: var(--primary); color: #fff; }
 [data-theme="dark"] .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 [data-theme="dark"] .btn:disabled, [data-theme="dark"] .btn:disabled:hover { background: #393939; border-color: #393939; color: #6f6f6f; }
+[data-theme="dark"] .btn.danger, [data-theme="dark"] .btn.danger:hover { background: var(--error); border-color: var(--error); color: #161616; }
+[data-theme="dark"] .btn.danger-line { background: transparent; border-color: var(--error); color: var(--error); }
+[data-theme="dark"] .btn.danger-line:hover:not(:disabled) { background: var(--error); border-color: var(--error); color: #161616; }
+[data-theme="dark"] .btn.danger-line:disabled, [data-theme="dark"] .btn.danger-line:disabled:hover { background: #393939; border-color: #393939; color: #6f6f6f; }
 
 /* 선택·강조 칸 (밝은 하늘색 → 어두운 파랑) */
 [data-theme="dark"] .item.sel, [data-theme="dark"] .table.clickable tbody tr:hover, [data-theme="dark"] .table tr.sel,
