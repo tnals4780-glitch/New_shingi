@@ -90,7 +90,7 @@ Pages['/review'] = {
                  <div class="highlight">${esc(item.source)}</div>`
               : `<div class="paper">
               <div class="line w60"></div><div class="line"></div><div class="line w80"></div>
-              ${LIVE ? '' : ph('작업 그림', 'tall')}
+              ${ph(LIVE ? '작업 그림 (서버 기능 없음: 이 원문은 쪽 그림을 받을 수 없어요)' : '작업 그림', 'tall')}
               <div class="highlight">${esc(item.source)}</div>
               <div class="line w70"></div>
             </div>`}

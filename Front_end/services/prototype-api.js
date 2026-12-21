@@ -34,6 +34,7 @@ const Api = {
   manuals: () => Api.call('/manuals'),
   manual: (id) => Api.call('/manuals/' + encodeURIComponent(id)),
   upload: (form) => Api.call('/manuals', { method: 'POST', data: form }),
+  removeManual: (id) => Api.call('/manuals/' + encodeURIComponent(id), { method: 'DELETE' }),
   review: (id, steps, revision, approve = false) =>
     Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve } }),
   generate: (id, data) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST', data }),
@@ -67,6 +68,11 @@ const MANUAL_STATUS = {
 // 서버에 아직 API가 없어 가짜 데이터로 보여 주는 화면에 붙이는 안내
 function mockBanner(what) {
   return LIVE ? `<div class="notice orange small">이 화면은 아직 서버와 연결되지 않았어요. ${what} API가 생기면 연결할 예정이라 지금은 예시 데이터예요.</div>` : ''
+}
+
+// 서버(LIVE)에 아직 API가 없는 기능: 숨기지 않고 보여 주되 "서버 기능 없음" 표시를 붙인다(원인을 찾기 쉽게).
+function noApi(what) {
+  return LIVE ? `<span class="badge orange no-api" title="서버에 이 기능의 API가 아직 없어요">서버 기능 없음: ${what}</span>` : ''
 }
 
 // 화면 문자열에 사용자 입력을 넣을 때 HTML로 해석되지 않게 바꾼다
