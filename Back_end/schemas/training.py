@@ -84,8 +84,35 @@ class Generate(Model):
         return self
 
 
+class PasswordChange(Model):
+    current: str = Field(min_length=1, max_length=180)
+    new: str = Field(min_length=1, max_length=180)
+
+
+class PasswordCheck(Model):
+    password: str = Field(min_length=1, max_length=180)
+
+
+EMAIL = r'^$|^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$'
+
+
 class Account(Login):
     role: Literal['educator', 'learner'] = 'learner'
+    email: str = Field(default='', max_length=254, pattern=EMAIL)
+
+
+class MailSettings(Model):
+    email: str = Field(default='', max_length=254, pattern=EMAIL)
+    mail: list[bool] = Field(min_length=3, max_length=3)
+
+
+class Forgot(Model):
+    email: str = Field(max_length=254)
+
+
+class PasswordReset(Model):
+    token: str = Field(min_length=10, max_length=200)
+    new: str = Field(min_length=1, max_length=180)
 
 
 class Scene(Step):
