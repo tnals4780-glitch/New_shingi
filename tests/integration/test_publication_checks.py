@@ -105,7 +105,10 @@ class PublicationChecks(unittest.TestCase):
         cases = [('토크 12, 토크 20 N·m', True),          # 앞 값의 단위 없음
                  ('Torque: 12.5 Nm, Torque: 20', True),   # 뒤 값의 단위 없음
                  ('토크 12~14 N·m, 토크 20 N·m', False),
-                 ('토크: N/M', False)]              # 기존 단위 표기 정규화 유지
+                 ('토크: N/M', False),              # 기존 단위 표기 정규화 유지
+                 ('토크 1차 25 N·m, 2차 40 N·m', False),   # 다단계 체결 표기
+                 ('토크 2단계 체결: 25 N·m', False),
+                 ('토크: 8.5 N·m로 조인다', False)]       # 단위 뒤 한글 조사
         for quote, invalid in cases:
             with self.subTest(quote=quote):
                 sections = [{'locator': 'p1', 'text': quote}, {'locator': 'p2', 'text': '점검'}]
@@ -125,3 +128,22 @@ class PublicationChecks(unittest.TestCase):
                 if invalid:
                     self.assertIn('단위', doc['outline'][0]['issues'][0])
                     self.assertEqual(doc['outline'][0]['locator'], 'p1')
+
+    def test_spec_without_unit_needs_review(self):
+        # 원문에는 단위가 있어도 규격 칸에 값만 적으면 확인 항목으로 남깁니다.
+        doc = self.fixture()
+        repo = self.client.app.state.training.repo
+        sections = [{'locator': 'p1', 'text': '토크 12 N·m로 조인다'}, {'locator': 'p2', 'text': '점검'}]
+        repo.execute('UPDATE manuals SET sections=? WHERE id=?', (json.dumps(sections), doc['id']))
+        steps = [{'title': title, 'detail': title, 'ordered': True,
+                  'locator': section['locator'], 'quote': section['text']}
+                 for title, section in zip(['체결', '점검'], sections)]
+        steps[0]['spec'] = '토크 12'
+        result = self.client.put(f"/api/manuals/{doc['id']}/review",
+                                 json={'steps': steps, 'revision': doc['revision'], 'approve': False})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertIn('단위', result.json()['outline'][0]['issues'][0])
+        steps[0]['spec'] = '토크 12 N·m'
+        result = self.client.put(f"/api/manuals/{doc['id']}/review",
+                                 json={'steps': steps, 'revision': result.json()['revision'], 'approve': True})
+        self.assertEqual(result.status_code, 200, result.text)
