@@ -152,6 +152,8 @@ def exchange(db, filename, batch, *, version, approval=None):
         db.execute('''INSERT INTO wisync.exchange_identity(company, source_system, source_id, employee_id)
                       SELECT %s, %s, employee_number, id FROM wisync.employees WHERE employee_number=ANY(%s)''',
                    (*scope, [change['values'][0] for change in changes if change['action'] == 'insert']))
-        db.execute('INSERT INTO wisync.exchange_receipt VALUES (%s, %s, %s, %s, %s, %s)',
+        db.execute('''INSERT INTO wisync.exchange_receipt
+                      (company, source_system, batch_key, schema_version, file_sha256, import_id)
+                      VALUES (%s, %s, %s, %s, %s, %s)''',
                    (*scope, batch, version, digest, applied['batch_id']))
         return applied
