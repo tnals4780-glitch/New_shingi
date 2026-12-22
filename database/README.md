@@ -6,7 +6,7 @@
 | --- | --- |
 | `db/` | DB 연결, 트랜잭션, 조회·저장 (`training.py`) |
 | `db/directory/` | PostgreSQL 사원·부서·계정, 기업별 사원 CSV·JSON 반입 (CLI) |
-| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`010`) |
+| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`012`) |
 | `migrations/postgresql/` | PostgreSQL 사원 디렉터리 변경 이력과 권한 SQL |
 | `requirements.txt` | PostgreSQL 연결(`psycopg`)과 비밀번호 해시(`argon2-cffi`) |
 
@@ -26,48 +26,51 @@ database/
 │     ├─ accounts.py, roster.py, exchange.py
 │     └─ sync_training.py (사원 계정 → 교육 계정)
 └─ migrations/
-   ├─ sqlite/ (교육 서버가 번호순 적용)
+   ├─ sqlite/ (교육 서버가 번호순 적용, 012_key_names.sql까지)
    └─ postgresql/
-      ├─ 001_employee_directory.sql, 002_directory_exchange.sql
+      ├─ 001_employee_directory.sql, 002_directory_exchange.sql, 003_key_names.sql
       └─ grants/directory.sql, grants/exchange.sql
 ~~~
 
 ### 부모 → 자식 FK 관계
 
-여러 부모를 둔 표는 반복 표시했습니다.
+여러 부모를 둔 표는 반복 표시했습니다. 괄호 안은 자식 표의 FK 칼럼이며 SQLite 012, PostgreSQL 003 이후 이름입니다.
+FK 칼럼은 참조하는 PK와 같은 이름을 쓰고, 같은 표를 역할로 참조하면 `requester_username`처럼 역할을 앞에 붙입니다.
 
 ~~~text
-SQLite 교육 8표
-users
-├─ results
-├─ password_resets (사용자 삭제 시 CASCADE)
-└─ publication_requests (requester)
-manuals
-├─ courses
-│  ├─ results
-│  └─ publication_requests (course)
-├─ approved_snapshots
-│  └─ publication_requests (manual, revision)
-├─ publication_requests (manual)
-└─ review_log
+SQLite 교육 9표
+users (PK username)
+├─ results (username)
+├─ password_resets (username, 사용자 삭제 시 CASCADE)
+└─ publication_requests (requester_username)
+manuals (PK manual_id)
+├─ courses (manual_id)
+│  ├─ results (course_id)
+│  └─ publication_requests (course_id)
+├─ approved_snapshots (manual_id, PK manual_id·revision)
+│  └─ publication_requests (manual_id, revision)
+├─ publication_requests (manual_id)
+└─ review_log (manual_id)
+FK 제약 없는 사용자 기록: manuals.owner_username, review_log.actor_username
+media_cleanup (PK asset, 독립)
 
 PostgreSQL wisync 업무 11표 + 이력 1표
-departments
-└─ employees
-   ├─ user_accounts
-   │  ├─ account_roles
-   │  ├─ account_activation_tokens
-   │  └─ account_sessions
-   └─ exchange_identity
-roles → account_roles
+departments (PK department_id)
+└─ employees (department_id, PK employee_id)
+   ├─ user_accounts (employee_id, PK account_id)
+   │  ├─ account_roles (account_id)
+   │  ├─ account_activation_tokens (account_id)
+   │  └─ account_sessions (account_id)
+   └─ exchange_identity (employee_id)
+roles (PK role_code) → account_roles (role_code)
 exchange_installation
-├─ exchange_identity
-└─ exchange_receipt
-employee_import_batches → exchange_receipt
+├─ exchange_identity (company, source_system)
+└─ exchange_receipt (company, source_system)
+employee_import_batches (PK import_batch_id) → exchange_receipt (import_batch_id)
 schema_migrations (독립)
 ~~~
 
-user_accounts.id와 users.directory_account_id는 서로 다른 DB의 논리적 연결입니다. PostgreSQL bigint와 SQLite INTEGER의 정수 범위는 호환됩니다. SQLite 008의 protect_directory_user는 연결된 사용자의 DELETE를 차단합니다. PostgreSQL 업무 SQL에는 별도 사용자 정의 트리거가 없습니다.
+user_accounts.account_id와 users.directory_account_id는 서로 다른 DB의 논리적 연결입니다. PostgreSQL bigint와 SQLite INTEGER의 정수 범위는 호환됩니다. SQLite 008의 protect_directory_user는 연결된 사용자의 DELETE를 차단합니다. PostgreSQL 업무 SQL에는 별도 사용자 정의 트리거가 없습니다.
 
 ## 교육 계정 동기화
 
@@ -89,7 +92,7 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 - 운영자는 본인 확인 후 sync로 재직 상태를 갱신합니다. 메일을 등록하지 않았거나 임시 암호를 잃어버린 활성 사원은 서버의 SQLite 쓰기 권한이 있는 운영자가 `python -m database.db.directory.sync_training reset-password`를 실행합니다. 사번을 입력하고 새 임시 암호를 두 번 입력한 후 본인에게만 안전하게 전달합니다.
 - init-password와 reset-password는 기존 세션과 재설정 링크를 무효화합니다. 사원은 로그인 화면에서 사번과 임시 암호를 입력한 후 다른 새 암호를 두 번 입력합니다. 변경이 완료되어야 세션이 발급됩니다. 재설정 후에도 첫 로그인 변경 규칙이 적용됩니다.
 - 사원은 자가 탈퇴할 수 없습니다. 디렉터리 CLI로 계정을 비활성화하거나 퇴사 처리한 후 즉시 sync를 실행합니다. 같은 사람이 쓰던 별도 로컬 계정은 자동 차단되지 않으므로 별도로 점검합니다.
-- 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(id, employee_id, status), employees(id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
+- 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(account_id, employee_id, status), employees(employee_id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. 003 이전에 준 열 권한은 이름 변경 후에도 같은 열에 남습니다. PG 암호 해시는 조회하지 않습니다.
 
 ### 009 조회 인덱스와 010 이메일 키
 
@@ -109,4 +112,40 @@ FROM users WHERE email_key IN (
 
 중복이 있으면 버전 10은 기록하고 고유 인덱스만 보류합니다. 로그에는 중복 그룹 수만 남깁니다. 중복 주소는 기존 재설정 링크를 무효화하고 새 링크도 발급하지 않습니다. 메일 알림 설정을 바꾸려면 먼저 주소를 정정하거나 비우세요. 계정별 주소를 정정한 후 재기동하면 고유 인덱스를 다시 생성합니다.
 
-다음 이관은 011부터 작성하고 LATEST_VERSION을 올립니다. 고유 인덱스 보류 상태와 users 재작성 시 키 갱신 및 트리거 보존을 검증하세요.
+### 012 키 칼럼 이름 (PostgreSQL 003 포함)
+
+멘토링 결과에 따라 PK `id`와 이름이 PK와 다른 FK를 테이블별로 구분되는 이름으로 바꿨습니다. 012와 003은 `ALTER TABLE ... RENAME COLUMN`만 실행하므로 행을 복사하거나 지우지 않습니다. SQLite는 FK(복합 FK 포함), 인덱스와 부분 인덱스 조건, 트리거 본문의 칼럼 이름을 함께 고칩니다. 인덱스와 트리거 이름(`courses_by_manual`, `protect_directory_user` 등)은 그대로입니다.
+
+| 표 | 이전 칼럼 | 새 칼럼 | 논리명 |
+| --- | --- | --- | --- |
+| manuals | id / owner | manual_id / owner_username | 매뉴얼 순번 / 등록자 아이디 |
+| courses | id / manual | course_id / manual_id | 강좌 순번 / 매뉴얼 순번 |
+| results | id / course | result_id / course_id | 평가결과 순번 / 강좌 순번 |
+| approved_snapshots | manual | manual_id | 매뉴얼 순번 |
+| publication_requests | id / manual / course / requester | publication_request_id / manual_id / course_id / requester_username | 게시요청 순번 / 매뉴얼 순번 / 강좌 순번 / 요청자 아이디 |
+| review_log | id / manual / username | review_log_id / manual_id / actor_username | 검수기록 순번 / 매뉴얼 순번 / 처리자 아이디 |
+| wisync.departments | id | department_id | 부서 순번 |
+| wisync.employees | id | employee_id | 사원 순번 |
+| wisync.user_accounts | id | account_id | 사원계정 순번 |
+| wisync.employee_import_batches | id | import_batch_id | 반입배치 순번 |
+| wisync.exchange_receipt | import_id | import_batch_id | 반입배치 순번 |
+| wisync.roles | code | role_code | 역할 코드 |
+
+- 유지한 이름: users.username, password_resets.token, media_cleanup.asset, users.directory_account_id, 공통 칼럼(`created`, `created_at`, `status`, `revision`, `error`, `digest`, `name`, `code`). 같은 이름의 공통 칼럼은 테이블명세서에서 "<표> 상태"처럼 논리명으로 구분합니다.
+- API 응답 키는 바꾸지 않았습니다. 저장소 SQL은 `manual_id AS id`, `course_id AS course`처럼 별칭을 써서 이전 키와 순서를 돌려줍니다(`database/db/training.py`의 `*_COLUMNS`). `tests/integration/test_api_contract.py`가 main(bcdca4f)에서 만든 키 스냅숏과 비교합니다.
+- 적용: 서버와 동기화 작업을 멈추고 `WISYNC_DATA_DIR` 전체를 백업한 뒤 새 코드로 서버를 기동합니다. 기동하면 한 트랜잭션에서 012를 적용하고 `user_version`을 12로 올립니다. 반복 기동해도 다시 적용하지 않습니다.
+- 복구: 이전 코드는 버전 12 DB를 열지 않습니다(`지원하지 않는 SQLite 버전`). 이전 버전으로 돌아갈 때는 서버를 멈추고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도로 대조하세요.
+- 함께 배포: 같은 데이터 폴더를 여는 서버, `scripts.migrate_scenes`, PostgreSQL 003과 `sync_training`은 같은 버전 코드를 씁니다. `scripts.check_scenes`는 읽기 전용이라 업그레이드 전(v11)과 후(v12) DB를 모두 읽습니다.
+- 외부 SQL 도구나 보고서 쿼리가 이전 칼럼 이름을 쓰면 새 이름으로 바꿔야 합니다.
+- 확인 SQL: `PRAGMA user_version;`(12), `PRAGMA integrity_check;`(ok), `PRAGMA foreign_key_check;`(빈 결과)
+
+#### 테이블명세서 반영 목록
+
+1. 위 표의 12개 표·칼럼의 컬럼 ID를 새 이름으로 고칩니다. PK의 한글 컬럼명은 "<표> 순번", FK는 참조 PK의 한글명(역할 참조는 "요청자 아이디"처럼 역할 + 참조명)으로 적습니다.
+2. FK 열의 참조 대상 칼럼을 새 PK 이름으로 고칩니다(예: courses.manual_id → manuals.manual_id, publication_requests(manual_id, revision) → approved_snapshots).
+3. manuals.owner_username, review_log.actor_username은 FK 제약이 없는 사용자 아이디라고 비고에 적습니다.
+4. 인덱스 열 구성: courses_by_manual(manual_id), results_by_course(course_id), one_open_request(manual_id, revision, requester_username, 조건 status='pending'), requests_by_manual(manual_id), requests_by_requester(requester_username), review_log_by_manual(manual_id, review_log_id).
+5. PostgreSQL 열 권한: wisync_auth_runtime은 employees(employee_id, employment_status), user_accounts(account_id, employee_id, login_id, password_hash, status)를 읽습니다. 시퀀스 이름은 `departments_id_seq` 등 그대로입니다.
+6. 이번에 바꾸지 않은 공통 칼럼(`created`, `status` 등)은 표 이름을 붙인 논리명으로 구분합니다. 물리 이름 변경과 멘토링의 구조 제안(매뉴얼 버전 분리, 작업단계·평가문항·파일 자산 표)은 별도 작업입니다.
+
+다음 이관은 013부터 작성하고 LATEST_VERSION을 올립니다. 고유 인덱스 보류 상태와 users 재작성 시 키 갱신 및 트리거 보존을 검증하세요.
