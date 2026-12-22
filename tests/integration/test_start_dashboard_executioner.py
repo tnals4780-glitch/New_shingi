@@ -29,15 +29,10 @@ function Invoke-RestMethod {
                 return [pscustomobject]@{ models = @([pscustomobject]@{ name = 'other:model' }) }
             }
             'missing-vision' {
-                return [pscustomobject]@{ models = @([pscustomobject]@{ name = 'qwen3:4b' }) }
+                return [pscustomobject]@{ models = @([pscustomobject]@{ name = 'qwen3.5:9b' }) }
             }
             default {
-                return [pscustomobject]@{
-                    models = @(
-                        [pscustomobject]@{ name = 'qwen3:4b' },
-                        [pscustomobject]@{ name = 'qwen3-vl:4b-instruct' }
-                    )
-                }
+                return [pscustomobject]@{ models = @([pscustomobject]@{ name = 'qwen3.5:9b' }) }
             }
         }
     }
@@ -173,7 +168,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         self.env["WISYNC_MODEL_API"] = "none"
         self.env["WISYNC_MODEL"] = ""
         self.env["WISYNC_VISION_PORT"] = ""
-        self.env["WISYNC_VISION_MODEL"] = "qwen3-vl:4b-instruct"
+        self.env["WISYNC_VISION_MODEL"] = ""
         self.env["WISYNC_DASHBOARD_PORT"] = str(self.dashboard_port)
 
     def tearDown(self):
@@ -198,7 +193,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         elif dashboard_port is not None:
             env["WISYNC_DASHBOARD_PORT"] = str(dashboard_port)
         env["WISYNC_MODEL_API"] = model_api
-        env["WISYNC_MODEL"] = "qwen3:4b" if model_api == "ollama" else ""
+        env["WISYNC_MODEL"] = ""  # The launcher default applies.
         env["WISYNC_MODEL_PORT"] = "0"
         model_listener = None
         if model_api == "ollama" and model_listening:
@@ -385,7 +380,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
                 output = result.stdout + result.stderr
                 self.assertEqual(result.returncode, 0, output)
                 if scenario == "missing-model":
-                    self.assertIn("Model qwen3:4b is missing", output)
+                    self.assertIn("Model qwen3.5:9b is missing", output)
                 else:
                     self.assertIn("Ollama does not answer", output)
                 self.assertIn("WI-Sync:", output)
@@ -403,7 +398,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         )
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, output)
-        self.assertIn("Model qwen3:4b is missing", output)
+        self.assertIn("Model qwen3.5:9b is missing", output)
         self.assertRegex(output, r"(?i)(vision|이미지|unverified|미검증)")
         self.assertIn("WI-Sync:", output)
         self.assertIn("(already running)", output)
@@ -422,12 +417,23 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         self.assertRegex(output, r"(?i)(does not answer|ollama|port)")
         self.assertNotIn("WI-Sync mock server started", output)
 
+    def test_default_text_and_vision_model_is_shared_qwen35_9b(self):
+        # Only qwen3.5:9b is installed; both defaults use it, so no image warning appears.
+        result = self.run_entrypoint("missing-vision", "-Launch", "-NoBrowser", model_api="ollama")
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertNotIn("is missing", output)
+        self.assertIn("WI-Sync mock server started", output)
+
     def test_vision_and_non_ollama_models_remain_unverified(self):
-        vision = self.run_entrypoint("missing-vision", "-Launch", "-NoBrowser", model_api="ollama")
+        # A user-set Vision model still overrides the shared default.
+        vision = self.run_entrypoint("missing-vision", "-Launch", "-NoBrowser", model_api="ollama",
+                                     extra_env={"WISYNC_VISION_MODEL": "qwen3-vl:4b-instruct"})
         output = vision.stdout + vision.stderr
         self.assertEqual(vision.returncode, 0, output)
         self.assertRegex(output, r"(?i)(image recognition model is missing|vision)")
         self.assertIn("Image recognition model is missing", output)
+        self.assertIn("qwen3-vl:4b-instruct", output)
         self.assertIn("WI-Sync mock server started", output)
 
         local = self.run_entrypoint("free-port", "-Launch", "-NoBrowser", model_api="local")
@@ -473,7 +479,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         env = self.env.copy()
         env.pop("WISYNC_PAUSE_ON_WARNING", None)
         env["WISYNC_MODEL_API"] = model_api
-        env["WISYNC_MODEL"] = "qwen3:4b"
+        env["WISYNC_MODEL"] = ""
         listeners = [self.open_listener()]
         env["WISYNC_MODEL_PORT"] = str(listeners[0].getsockname()[1])
         if dashboard:
@@ -523,7 +529,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
     def test_batch_reuse_with_warning_waits_after_opening_browser(self):
         cases = (
             ("ollama-unresponsive", "ollama", "Ollama does not answer"),
-            ("missing-model", "ollama", "Model qwen3:4b is missing"),
+            ("missing-model", "ollama", "Model qwen3.5:9b is missing"),
             ("compatible-local", "none", "Model not verified"),
             ("browser-fails", "ollama", "The browser did not open"),
         )
@@ -553,7 +559,7 @@ class StartDashboardExecutionerTests(unittest.TestCase):
             with self.subTest(batch=batch, switches=switches):
                 code, output = self.run_with_open_stdin("missing-model", *switches, batch=batch)
                 self.assertEqual(code, 0, output)
-                self.assertIn("Model qwen3:4b is missing", output)
+                self.assertIn("Model qwen3.5:9b is missing", output)
                 self.assertNotIn(PAUSE_PROMPT, output)
 
     def test_batch_new_start_with_warning_does_not_wait(self):

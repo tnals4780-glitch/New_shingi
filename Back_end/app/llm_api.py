@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ai.llm.local import LocalModelError, OllamaClient
+from ai.llm.local import DEFAULT_MODEL, LocalModelError, OllamaClient
 from ai.media import ROOT
 from Back_end.app.routers.llm import router
 from Back_end.app.routers.media import router as media_router
@@ -22,7 +22,7 @@ def create_app(client: OllamaClient | None = None) -> FastAPI:
     app.state.media_root = ROOT / 'data/private/media'
     app.state.llm = client or OllamaClient(
         port=int(os.getenv("WISYNC_MODEL_PORT") or 11435),
-        model=os.getenv("WISYNC_MODEL") or "qwen3:4b",
+        model=os.getenv("WISYNC_MODEL") or DEFAULT_MODEL,
     )
 
     @app.middleware("http")

@@ -17,6 +17,10 @@ from ai.llm.pdf_retrieval import (
 )
 
 Result = TypeVar("Result", bound=BaseModel)
+# One model serves text, PDF, RAG and image review so Ollama never swaps models between them.
+DEFAULT_MODEL = "qwen3.5:9b"
+# Qwen3 family (qwen3, qwen3.5, qwen3-vl) templates may emit a reasoning prefix even with think=False.
+_THINKING_FAMILY = re.compile(r"qwen3(?:[.:-]|$)")
 
 
 class LocalModelError(ValueError):
@@ -30,7 +34,7 @@ class LocalModel:
 
     endpoint = "/v1/chat/completions"
 
-    def __init__(self, port: int = 11435, model: str = "qwen3:4b", *,
+    def __init__(self, port: int = 11435, model: str = DEFAULT_MODEL, *,
                  timeout: float = 110, transport: httpx.BaseTransport | None = None):
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid local model port")
@@ -195,8 +199,7 @@ class OllamaClient(LocalModel):
         if body.get("done") is not True or body.get("done_reason") not in (None, "stop"):
             raise LocalModelError("응답이 중단됐습니다. 입력을 나눠 주세요.", code="incomplete")
         text = body["message"]["content"]
-        # Some Qwen3 templates return a reasoning prefix even with think=False.
-        if isinstance(text, str) and self.model.startswith("qwen3:"):
+        if isinstance(text, str) and _THINKING_FAMILY.match(self.model.lower()):
             if "</think>" in text and not text.lstrip().startswith(("{", "[")):
                 text = text.partition("</think>")[2].strip()
             if text.lstrip().startswith("<think>"):
