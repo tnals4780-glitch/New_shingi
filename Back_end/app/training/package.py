@@ -16,7 +16,7 @@ FILES = ('components/prototype-ui.js', 'pages/prototype/screens/pkg.js',
 
 def package(course, video, revision_date, review_csv):
     body = course['body']
-    if course['status'] != 'published' or not video.is_file() or not all(
+    if course['status'] != 'published' or video is None or not video.is_file() or not all(
             body.get('items', {}).get(k, {}).get('status') == 'ready' for k in ('video', 'quiz', 'game')):
         raise HTTPException(409, '게시가 완료된 영상·게임·퀴즈가 필요합니다.')
     titles = {card['id']: card['title'] for card in body['cards']}

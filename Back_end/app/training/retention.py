@@ -64,6 +64,7 @@ def sweep(training, now=None):
     """보관 기간이 지난 작업을 지운다. 콘텐츠를 만드는 중이면 끝난 뒤 다음 차례에 지운다."""
     if not enabled():
         return []
+    training.drain_cleanup()
     now = time.time() if now is None else now
     rows = training.repo.many('SELECT id, process, version, status, created, kept_from, downloaded, extended, warned, owner FROM manuals')
     removed = []

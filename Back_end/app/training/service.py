@@ -1,7 +1,9 @@
 import json
+import sqlite3
 import time
 import logging
 from shutil import rmtree
+from . import scenes
 from uuid import uuid4
 
 from Back_end.app.documents.extract import InputError
@@ -19,7 +21,7 @@ from Back_end.app.messaging import mail
 
 LOGGER = logging.getLogger(__name__)
 KINDS = {'video': VideoContent, 'quiz': QuizContent, 'game': GameContent}
-CONTENT_FIELDS = {'video': ('scenes', 'format', 'voice', 'video_asset'),
+CONTENT_FIELDS = {'video': ('scene_file', 'scenes', 'format', 'voice', 'video_asset'),
                   'quiz': ('quiz',), 'game': ('cards', 'order')}
 
 
@@ -174,6 +176,26 @@ class Training:
                                f'"{document["process"]} · {document["version"]}" 변환이 끝났어요. 확인할 항목 {issues}개가 있어요. '
                                'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'])
 
+    def drain_cleanup(self):
+        try:
+            pending = self.repo.many('SELECT asset FROM media_cleanup')
+        except sqlite3.Error:
+            LOGGER.exception('Media cleanup queue unavailable')
+            return
+        for row in pending:
+            key = row['asset']
+            try:
+                with self.repo.connect(write=True) as db:
+                    if db.execute("""SELECT 1 FROM courses WHERE id=? OR json_extract(body,'$.video_asset')=?
+                                     UNION ALL SELECT 1 FROM manuals WHERE id=?""", (key, key, key)).fetchone():
+                        continue
+                    target = scenes.folder(self.files, key)
+                    if target.exists():
+                        rmtree(target)
+                    db.execute('DELETE FROM media_cleanup WHERE asset=?', (key,))
+            except (sqlite3.Error, OSError, ValueError, RuntimeError):
+                LOGGER.warning('Media cleanup deferred: %s', key)
+
     def delete_manual(self, manual_id):
         """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
         with self.repo.connect(write=True) as db:
@@ -188,8 +210,9 @@ class Training:
             db.execute('DELETE FROM approved_snapshots WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM review_log WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM manuals WHERE id=?', (manual_id,))
-        for key in (manual_id, *courses):
-            rmtree(self.files / key, ignore_errors=True)
+            db.executemany('INSERT OR IGNORE INTO media_cleanup VALUES (?,?)',
+                           [(key, time.time()) for key in (manual_id, *courses)])
+        self.drain_cleanup()
         return {'ok': True, 'courses': len(courses)}
 
     def queue(self, manual, options):
@@ -236,6 +259,19 @@ class Training:
                     for field in CONTENT_FIELDS[other]:
                         if field in base['body']:
                             body[field] = base['body'][field]
+            if 'scene_file' in body:
+                body.setdefault('video_asset', options.base)
+                self.restore_scenes(db, {'id': options.base, 'manual': manual['id'],
+                                         'revision': manual['revision']}, body.copy())
+                body.pop('scenes', None)
+            elif 'scenes' in body:
+                asset = body.setdefault('video_asset', options.base)
+                try:
+                    folder = self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
+                    scenes.checked(folder / 'lesson.mp4')
+                    body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
+                except (OSError, RuntimeError, ValueError) as exc:
+                    raise InputError('기존 영상 파일을 확인한 뒤 다시 생성해 주세요.') from exc
             for kind in kinds:
                 body['items'][kind] = {'status': 'generating', 'step_ids': options.steps or []}
             if options.media:
@@ -244,6 +280,12 @@ class Training:
                        (key, manual['id'], manual['revision'], 'generating', dump(body), time.time()))
         self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected, document)
         return key
+
+    def discard_video(self, key):
+        try:
+            rmtree(scenes.folder(self.files, key), ignore_errors=True)
+        except (OSError, RuntimeError, ValueError):
+            LOGGER.warning('Unsafe video folder: %s', key)
 
     def produce(self, key, manual, body, kinds, requested, selected, document):
         for kind in kinds:
@@ -258,21 +300,34 @@ class Training:
                     document=document)
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
+                    scenes.folder(self.files, key)
                     voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
                                          media=selected, windows_voice=self.windows_voice or bool(selected),
                                          encoding=self.encoding)
+                    scenes.checked(scenes.folder(self.files, key) / 'lesson.mp4')
+                    clean['scene_file'] = scenes.save(self.files, key, clean.pop('scenes'))
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
                 body['items'][kind] = {**body['items'][kind], 'status': 'ready', 'generator': version,
                                        'prompt': prompt_version, 'step_ids': ids}
             except Exception as exc:
                 if kind == 'video':
-                    rmtree(self.files / key, ignore_errors=True)
+                    self.discard_video(key)
                 LOGGER.warning('Content generation failed: kind=%s error=%s', kind, type(exc).__name__)
                 message = str(exc) if isinstance(exc, InputError) else (
                     '콘텐츠 생성에 실패했습니다. 입력 형식과 로컬 연결 설정을 확인해 주세요.')
                 body['items'][kind] = {'status': 'failed', 'error': message, 'step_ids': requested or []}
-            self.repo.execute("UPDATE courses SET body=? WHERE id=? AND status='generating'", (dump(body), key))
+            try:
+                updated = self.repo.execute("UPDATE courses SET body=? WHERE id=? AND status='generating'",
+                                            (dump(body), key))
+            except Exception:
+                if kind == 'video':
+                    self.discard_video(key)
+                raise
+            if not updated:
+                if kind == 'video':
+                    self.discard_video(key)
+                return
         state = 'review' if any(item['status'] == 'ready' for item in body['items'].values()) else 'failed'
         self.repo.execute("UPDATE courses SET status=?, generated=? WHERE id=? AND status='generating'",
                           (state, time.time(), key))
@@ -310,6 +365,7 @@ class Training:
                                    'regenerate')
             steps = approved_outline(db, course['manual'], current['revision'])
             body = json.loads(current['body'])
+            self.restore_scenes(db, course, body)
             verify_for_publication(body, steps, current['revision'], current['version'])
             self.check_video(db, course, current['revision'], body)
             db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual IN
@@ -319,18 +375,39 @@ class Training:
                           WHERE manual=? AND revision=? AND status='pending'""",
                        (course['id'], course['manual'], course['revision']))
 
+    def restore_scenes(self, db, course, body):
+        if 'scene_file' not in body:
+            return
+        try:
+            asset = body.get('video_asset', course['id'])
+            self.asset_folder(db, course, asset)
+            restored = scenes.load(self.files, asset, body.pop('scene_file'))
+            if body.get('scenes', restored) != restored:
+                raise InputError('장면 원본 불일치')
+            body['scenes'] = restored
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise PublishError('video_missing', '영상 장면 파일을 확인할 수 없습니다.', 'regenerate') from exc
+
+    def asset_folder(self, db, course, asset):
+        path = scenes.folder(self.files, asset)
+        if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+                          (asset, course['manual'], course['revision'])).fetchone():
+            raise InputError('다른 승인본의 영상입니다.')
+        return path
+
+    def video_path(self, db, course, body):
+        try:
+            asset = body.get('video_asset', course['id'])
+            if not body.get('scenes'):
+                raise InputError('영상 장면이 없습니다.')
+            return scenes.checked(self.asset_folder(db, course, asset) / 'lesson.mp4')
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise PublishError('video_missing', '영상 파일을 확인할 수 없습니다.', 'regenerate') from exc
+
     def check_video(self, db, course, revision, body):
-        """영상 참조가 이 강좌나 같은 승인본에서 만든 강좌를 가리키고, 실제 MP4 파일이 있는지 확인한다."""
-        asset = body.get('video_asset')
-        allowed = isinstance(asset, str) and (asset == course['id'] or db.execute(
-            'SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
-            (asset, course['manual'], revision)).fetchone())
-        root = self.files.resolve()
-        path = self.files / asset / 'lesson.mp4' if allowed else None
-        if (not allowed or body.get('format') != 'MP4' or not isinstance(body.get('voice'), str)
-                or path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root)):
-            raise PublishError('video_missing', '영상 파일을 찾을 수 없거나 다른 자료를 가리킵니다. 영상을 다시 생성해 주세요.',
-                               'regenerate')
+        self.video_path(db, course, body)
+        if body.get('format') != 'MP4' or not isinstance(body.get('voice'), str):
+            raise PublishError('video_missing', '영상 형식을 확인해 주세요.', 'regenerate')
 
     def score(self, course, user, kind, answers, *, record=True):
         body = course['body']

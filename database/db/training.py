@@ -11,7 +11,7 @@ from pathlib import Path
 MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
 
 
-LATEST_VERSION = 10
+LATEST_VERSION = 11
 
 
 def migration_files():
