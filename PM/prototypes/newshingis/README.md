@@ -6,9 +6,13 @@
 
 ## 준비와 실행
 
-Windows, Node.js 26, Google Chrome이 필요하다. Node 26.13.1과 npm 11.20.0에서 확인했다. 아래 명령은 모두 이 폴더(PM/prototypes/newshingis)에서 PowerShell로 실행한다.
+Windows, Node.js 26, Google Chrome이 필요하다. Node 26.13.1과 npm 11.20.0에서 확인했다.
 
-패키지와 모델은 Git에 없다. .runtime 폴더를 만들어 그 안에 둔다. 이 폴더는 .gitignore로 제외된다.
+**start.bat 더블클릭.** 패키지나 모델이 없으면 아래 명령을 대신 실행하고(처음 한 번, 약 640MB), 서버를 켠 뒤 기본 브라우저로 http://127.0.0.1:3210 을 연다. 로그인 없이 데모 회사의 관리자로 들어간다. 데모 회사(관리자 manager, 교육 부서 직원 employee·colleague, 합성 이름)는 처음 켤 때 자동으로 만들어지고, 위쪽 ‘보기 전환’에서 비밀번호 없이 직원 화면으로 바꿔 본다. 창을 닫으면 서버가 꺼진다.
+
+이 PC에서 시연하는 용도로만 쓴다(127.0.0.1에서만 열림). 로그인이 없으므로 다른 PC에 열지 않는다.
+
+패키지와 모델은 Git에 없고 .runtime 폴더에 둔다. 이 폴더는 .gitignore로 제외된다.
 
 | 항목 | 버전 | 라이선스 | 위치 | 쓰는 곳 |
 |---|---|---|---|---|
@@ -17,28 +21,24 @@ Windows, Node.js 26, Google Chrome이 필요하다. Node 26.13.1과 npm 11.20.0�
 | [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) | 6.5.438 | Apache-2.0 | .runtime/node_modules | PDF 읽기 |
 | [Qwen3-0.6B-GGUF](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF)의 Qwen3-0.6B-Q8_0.gguf | 639,446,688바이트 | Apache-2.0 | .runtime/model.gguf | 문항 문구 고르기 |
 
+start.bat을 쓰지 않을 때는 이 폴더에서 PowerShell로 실행한다.
+
 ~~~powershell
 New-Item -ItemType Directory -Force .runtime
 npm install --prefix .runtime --save-exact --omit=optional --ignore-scripts '@wllama/wllama@4.1.0' 'playwright-core@1.58.2' 'pdfjs-dist@6.5.438'
 curl.exe -L -o .runtime/model.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
 (Get-FileHash .runtime/model.gguf -Algorithm SHA256).Hash
-~~~
-
-마지막 줄의 값은 9465E63A22ADD5354D9BB4B99E90117043C7124007664907259BD16D043BB031이어야 한다. 다르면 파일을 지우고 다시 받는다.
-
-~~~powershell
 $env:LOCAL_MODEL='office-qwen'
 node server.mjs
 ~~~
 
-콘솔에 주소와 개설키가 나온다. http://127.0.0.1:3210 에서 이 키로 회사를 개설한다. 개설키는 서버를 켤 때마다 바뀐다. 끄려면 Ctrl+C를 누른다. office.db 파일은 처음 켤 때 이 폴더에 생기고 Git에서 제외된다.
+해시 값은 9465E63A22ADD5354D9BB4B99E90117043C7124007664907259BD16D043BB031이어야 한다. 다르면 파일을 지우고 다시 받는다. office.db 파일은 처음 켤 때 이 폴더에 생기고 Git에서 제외된다.
 
 | 환경변수 | 기본값 | 뜻 |
 |---|---|---|
 | LOCAL_MODEL | 없음 | office-qwen이어야 AI 생성이 된다. 없어도 서버는 켜진다 |
 | PORT | 3210 | 서버 포트 |
 | DB | office.db | DB 파일 위치. :memory:로 두면 끌 때 모두 사라진다 |
-| SETUP_KEY | 실행할 때마다 새로 만듦 | 회사 개설키 |
 | MIN_GROUP | 5 | 집계를 보여 줄 최소 인원. 5보다 작게 줄일 수 없다 |
 
 교육 영상의 음성은 Windows에 든 한국어 음성 Microsoft Heami Desktop을 쓴다. 이 음성이 없으면 영상을 만들 수 없다.
@@ -60,7 +60,7 @@ node server.mjs
 
 ## 응시와 해설
 
-학습 화면에는 매뉴얼과 만화·영상·역할극이 있고 시험 문항은 없다. 진단, 이수 시험, 지연 평가를 시작하면 제출할 때까지 서버가 문항과 보기만 보낸다. 응시 상태는 DB에 있어 새로 고침이나 다시 로그인해도 유지된다. 그동안 매뉴얼 질문, 대화 연습, 음성, 도면 요청은 거절한다. 이수 시험을 제출하면 문항별 정오, 정답, 해설, 근거 문장을 보여 준다. 진단과 지연 평가는 점수를 보여 준다.
+학습 화면에는 매뉴얼과 만화·영상·역할극이 있고 시험 문항은 없다. 진단, 이수 시험, 지연 평가를 시작하면 제출할 때까지 서버가 문항과 보기만 보낸다. 응시 상태는 DB에 있어 새로 고침하거나 다른 사용자로 바꿨다 돌아와도 유지된다. 그동안 매뉴얼 질문, 대화 연습, 음성, 도면 요청은 거절한다. 이수 시험을 제출하면 문항별 정오, 정답, 해설, 근거 문장을 보여 준다. 진단과 지연 평가는 점수를 보여 준다.
 
 미이수자는 다시 응시할 수 있고 회차마다 점수와 문항별 정오가 남는다. 한 번이라도 합격하면 이수하며 경험치는 과정마다 한 번만 준다. 재응시 때는 보기 순서가 바뀐다. 문항별 오답률과 사전·사후 비교는 첫 응시만 쓴다. 이수 시험을 한 번 제출하면 해설로 정답이 공개되므로, 재응시 합격은 첫 응시 합격과 같은 수준의 이해를 뜻하지 않는다.
 

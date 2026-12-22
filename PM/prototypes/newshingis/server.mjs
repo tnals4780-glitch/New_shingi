@@ -38,15 +38,25 @@ db.exec('CREATE TEMP VIEW attempts AS SELECT n,id,1 AS round,score,marks FROM sc
 const tries=(n,id)=>all('SELECT * FROM attempts WHERE n=? AND id=? ORDER BY round',n,id)
 const cleared=(rows,l)=>rows.some(s=>passed(s.score,l.passmark,JSON.parse(l.items).length))
 const token=()=>randomBytes(24).toString('hex'), key=process.env.SETUP_KEY||token()
+// 처음 켤 때 데모 회사를 만든다. 합성 이름이며 비밀번호는 아무도 모르는 임의 값이다
+if(!all('SELECT 1 FROM users LIMIT 1').length){
+ const org=token()
+ for(const [id,dept] of [['manager',''],['employee','교육'],['colleague','교육']]){const salt=token();run('INSERT INTO users VALUES(?,?,?,?,?,?,1)',id,org,'데모 회사',dept,salt,scryptSync(token(),salt,64))}
+}
+const demoAdmin=()=>all("SELECT id FROM users WHERE dept='' AND active=1 ORDER BY rowid LIMIT 1")[0]?.id
+const signIn=(res,id)=>{const s=token();sessions.set(s,{id,until:Date.now()+28800000});res.setHeader('Set-Cookie','oq='+s+'; HttpOnly; SameSite=Strict; Path=/');return s}
 const sessions=new Map(), port=Number(process.env.PORT||3210), host='127.0.0.1:'+port
 const e=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const field=(name,label,type='text')=>`<label>${label}<input required name="${name}" type="${type}"></label>`
 const form=(action,label,body='',n='')=>`<form method="post" action="/${action}"><input type="hidden" name="n" value="${n}">${body}<button>${label}</button></form>`
 const digest=x=>createHash('sha256').update(x).digest('hex')
-const account=field('id','아이디')+field('pw','비밀번호 (12자 이상)','password')
-const login=form('login','로그인',account)+form('join','직원 가입',field('code','초대 코드')+account)+form('create','테스트 회사 개설',field('key','개설키','password')+field('company','회사명')+account)
 const examNames={pre:'학습 전 진단',submit:'이수 시험',later:'지연 평가'}
 // 응시 중인 시험. 배포가 끝난 과정이면 응시도 끝난 것으로 본다
+// 이 PC 시연용. 로그인 대신 같은 회사의 데모 사용자를 골라 화면을 바꿔 본다
+function switcher(u){
+ const people=all('SELECT id,dept FROM users WHERE org=? AND active=1 ORDER BY rowid',u.org)
+ return form('as','보기 전환','<label>데모 사용자<select name="id">'+people.map(v=>'<option value="'+e(v.id)+'"'+(v.id===u.id?' selected':'')+'>'+e(v.id+' · '+(v.dept||'관리자'))+'</option>').join('')+'</select></label>')
+}
 function taking(u){
  return u?.dept?all("SELECT l.*,x.kind FROM exams x JOIN lessons l USING(n) WHERE x.id=? AND l.org=? AND l.dept=? AND l.state='배포'",u.id,u.org,u.dept)[0]:null
 }
@@ -79,9 +89,9 @@ function community(u,question,query){
  s.choices.map((c,i)=>'<label><input type="radio" required name="choice" value="'+i+'">'+e(c)+'</label>').join('')+'</fieldset>',plays.length):'도전 완료')+'</section>'
 }
 function dashboard(u,question,query){
- if(!u)return login
+ if(!u)return '<p>데모 사용자가 없습니다. office.db를 지우고 다시 켜면 데모 회사가 새로 만들어집니다.</p>'
  const admin=!u.dept
- let html='<nav>'+e([u.company,u.dept||'관리자',u.id].join(' · '))+form('logout','로그아웃')+'</nav>'
+ let html='<nav>'+e([u.company,u.dept||'관리자',u.id].join(' · '))+switcher(u)+'</nav>'
  const exam=taking(u)
  if(exam)return html+'<p>응시 중에는 가상 오피스와 부서 채팅을 이용할 수 없습니다. 제출 후 다시 입장하세요.</p>'+examPage(exam,u)
  if(!admin)html+='<p><a href="/office">가상 오피스 입장 →</a></p><h2 id="training">교육장</h2>'
@@ -181,7 +191,7 @@ createServer(async(req,res)=>{
   res.setHeader('Cross-Origin-Resource-Policy','same-origin')
   return res.end(drawings.get(id).read())
  }
- const home=(question,query)=>res.end('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OfficeQuest</title><link rel="stylesheet" href="/style.css"><header><h1>OfficeQuest</h1></header><main>'+dashboard(current(),question,query)+'<script type="module" src="/studio.js"></script></main></html>')
+ const home=(question,query,user=current())=>res.end('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OfficeQuest</title><link rel="stylesheet" href="/style.css"><header><h1>OfficeQuest</h1></header><main>'+dashboard(user,question,query)+'<script type="module" src="/studio.js"></script></main></html>')
  if(req.method==='GET'&&path==='/office'){
   const user=current()
   requireOk(user?.dept&&!taking(user))
@@ -193,7 +203,11 @@ createServer(async(req,res)=>{
   if(!paths.some(p=>p.split(' / ').at(-1)===user.dept))paths.push(user.dept)
   return res.end(office(user,session.room,e,mapMarkup(paths,user.dept,e),progression.avatar(user)))
  }
- if(req.method==='GET'&&path==='/')return home('',url.searchParams)
+ if(req.method==='GET'&&path==='/'){
+  // 로그인 화면 없이 첫 관리자로 들어간다
+  if(!current()&&demoAdmin()){const id=demoAdmin();signIn(res,id);return home('',url.searchParams,all('SELECT * FROM users WHERE id=?',id)[0])}
+  return home('',url.searchParams)
+ }
  if(req.method==='GET'&&path.startsWith('/media/video/')){
   const u=current()
   requireOk(u&&!taking(u))
@@ -242,6 +256,12 @@ createServer(async(req,res)=>{
   return res.end(JSON.stringify(result))
  }
  if(path==='/logout')sessions.delete(sid)
+ else if(path==='/as'){
+  const target=all('SELECT * FROM users WHERE id=? AND active=1',get('id'))[0]
+  requireOk(u&&target&&target.org===u.org)
+  sessions.delete(sid)
+  signIn(res,target.id)
+ }
  else if(['/login','/create','/join'].includes(path)){
  requireOk(failures++<30)
  const id=get('id'),pw=body.pw
@@ -387,7 +407,7 @@ createServer(async(req,res)=>{
  }
  res.writeHead(303,{Location:back}).end()
  }catch{res.writeHead(400).end('<p>요청 실패. 권한, 입력값, 처리 단계 또는 로컬 모델 설정과 생성 결과를 확인하세요.</p><a href="/">돌아가기</a>')}
-}).listen(port,'127.0.0.1',()=>console.log('http://'+host+' 개설키 '+key))
+}).listen(port,'127.0.0.1',()=>console.log('http://'+host+' (이 PC 시연용)'))
 
 
 if(process.send)process.on('disconnect',async()=>{
