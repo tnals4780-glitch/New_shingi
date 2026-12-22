@@ -26,10 +26,10 @@ def migration_files():
     return files
 
 
-def apply_sql(db, path):
+def apply_sql(db, sql):
     # executescript의 암묵적 COMMIT을 피하고 트리거 본문도 한 문장으로 실행한다.
     statement = ''
-    for char in path.read_text(encoding='utf-8'):
+    for char in sql:
         statement += char
         if char == ';' and sqlite3.complete_statement(statement):
             db.execute(statement)
@@ -53,7 +53,10 @@ def email_owners(db, email):
                       (email.strip().lower(),)).fetchall()
 
 
-def ensure_email_index(db, path):
+def apply_indexes(db, path, *, upgrade):
+    regular, unique = path.read_text(encoding='utf-8').split('-- optional: users_unique_email')
+    if upgrade:
+        apply_sql(db, regular)
     # 중복이 남아 있으면 데이터는 보존하고 다음 기동 때 다시 시도한다.
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='users_unique_email'").fetchone():
         return
@@ -63,7 +66,7 @@ def ensure_email_index(db, path):
     if duplicates:
         logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', duplicates)
     else:
-        apply_sql(db, path)
+        db.execute(unique)
 
 
 class Repository:
@@ -77,9 +80,9 @@ class Repository:
             version = self._bridge_directory_numbering(db, version)
             for number, migration in enumerate(files, 1):
                 if number == 9:
-                    ensure_email_index(db, migration)
+                    apply_indexes(db, migration, upgrade=number > version)
                 elif number > version:
-                    apply_sql(db, migration)
+                    apply_sql(db, migration.read_text(encoding='utf-8'))
             if version != LATEST_VERSION:
                 db.execute(f'PRAGMA user_version = {LATEST_VERSION}')
 
@@ -103,7 +106,7 @@ class Repository:
         manuals = {row[1] for row in db.execute('PRAGMA table_info(manuals)')}
         if 'directory_account_id' not in users or 'owner' in manuals:
             return version
-        apply_sql(db, MIGRATIONS / '006_review_log.sql')
+        apply_sql(db, (MIGRATIONS / '006_review_log.sql').read_text(encoding='utf-8'))
         return version + 1
 
     @contextmanager

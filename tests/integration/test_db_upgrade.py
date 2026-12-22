@@ -125,3 +125,16 @@ class MigrationSafety(unittest.TestCase):
             self.assertEqual(repo.one('SELECT status FROM manuals')['status'], 'unreadable')
             self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
             self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
+
+    def test_lookup_indexes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Repository(Path(directory) / 'index.sqlite')
+            for table, column, index in [
+                ('results', 'course', 'results_by_course'),
+                ('publication_requests', 'manual', 'requests_by_manual'),
+                ('publication_requests', 'requester', 'requests_by_requester'),
+                ('password_resets', 'username', 'resets_by_username'),
+            ]:
+                plan = repo.one(f'EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE {column}=?', ('sample',))
+                self.assertIn('SEARCH', plan['detail'])
+                self.assertIn(index, plan['detail'])
