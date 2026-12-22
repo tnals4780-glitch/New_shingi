@@ -60,7 +60,7 @@ class Retention(unittest.TestCase):
 
     def test_download_restarts_seven_days_once(self):
         doc = self.sample()
-        self.training.repo.execute('UPDATE manuals SET created=?, extended=1 WHERE id=?', (time.time() - 5 * DAY, doc['id']))
+        self.training.repo.execute('UPDATE manuals SET created=?, extended=1 WHERE manual_id=?', (time.time() - 5 * DAY, doc['id']))
         retention.mark_downloaded(self.training.repo, doc['id'])
         first = self.client.get(f'/api/manuals/{doc["id"]}').json()
         self.assertEqual(first['days_left'], 7)
@@ -71,9 +71,9 @@ class Retention(unittest.TestCase):
     def test_sweep_deletes_only_expired_and_skips_generating(self):
         old, busy, fresh = self.sample()['id'], self.sample()['id'], self.sample()['id']
         repo = self.training.repo
-        repo.execute('UPDATE manuals SET created=? WHERE id IN (?,?)', (time.time() - 8 * DAY, old, busy))
+        repo.execute('UPDATE manuals SET created=? WHERE manual_id IN (?,?)', (time.time() - 8 * DAY, old, busy))
         with repo.connect(write=True) as db:
-            db.execute("INSERT INTO courses(id, manual, revision, status, created) VALUES('busy', ?, 0, 'generating', 0)", (busy,))
+            db.execute("INSERT INTO courses(course_id, manual_id, revision, status, created) VALUES('busy', ?, 0, 'generating', 0)", (busy,))
         self.assertEqual(retention.sweep(self.training), [old])
         ids = [m['id'] for m in self.client.get('/api/manuals').json()]
         self.assertNotIn(old, ids)

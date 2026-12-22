@@ -26,7 +26,7 @@ class FakeDB:
 
     def execute(self, sql, args=()):
         self.sql.append((sql, args))
-        if 'SELECT a.id, a.password_hash' in sql:
+        if 'SELECT a.account_id, a.password_hash' in sql:
             return FakeResult(self.account)
         return FakeResult(rowcount=1)
 
@@ -44,13 +44,13 @@ class StartSession(unittest.TestCase):
     def test_corrupted_hash_does_not_raise(self):
         for broken in ('$argon2id$broken', '$argon2id$v=19$m=65536,t=3,p=4$AAAA$BBBB', ''):
             with self.subTest(hash=broken):
-                db = FakeDB({'id': 1, 'password_hash': broken})
+                db = FakeDB({'account_id': 1, 'password_hash': broken})
                 self.assertIsNone(accounts.start_session(db, 'synthetic100', 'Synthetic example password'))
                 self.assertFalse(any('INSERT INTO wisync.account_sessions' in sql for sql, _ in db.sql))
 
     def test_valid_password_creates_session(self):
         password = 'Synthetic example password'
-        db = FakeDB({'id': 1, 'password_hash': accounts.HASHER.hash(password)})
+        db = FakeDB({'account_id': 1, 'password_hash': accounts.HASHER.hash(password)})
         self.assertTrue(accounts.start_session(db, ' SYNTHETIC100 ', password))
         self.assertIsNone(accounts.start_session(db, 'synthetic100', 'wrong password value'))
         self.assertIsNone(accounts.start_session(db, 'synthetic100', 'x' * 129))

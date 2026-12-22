@@ -23,7 +23,7 @@ def app(tmp_path, monkeypatch):
 
 
 def employee(key=1, name='E01', active=True, role='learner'):
-    return dict(id=key, employee_number=name, active=active, roles=[role])
+    return dict(account_id=key, employee_number=name, active=active, roles=[role])
 
 
 def refresh(repo, *rows):
