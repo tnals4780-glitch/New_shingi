@@ -85,7 +85,7 @@ class PdfDedupTests(unittest.TestCase):
             ("고정 및 체결 자재.", "고정 및 체결 자재."),
             ("고정 볼트 4EA", "고정 볼트 | 4EA"),
             ("BOLT TORQUE Target Time TOOL Note", "Bolt Torque | Target Time | Tool | | Note |"),
-            ("1 전동 드릴 1 지정한 위치에 조립할 것.", "8 N·m | 10초 | 1 | 전동 드릴 | 1 | 지정한 위치에 조립할 것."),
+            ("1 전동 드릴 1 표시한 자리에 배치할 것.", "8 N·m | 10초 | 1 | 전동 드릴 | 1 | 표시한 자리에 배치할 것."),
             ("8 N·m 10초", ""),
             ("2 렌치 2", " | | 2 | 렌치 | 2 |"),
         ]
@@ -96,7 +96,7 @@ class PdfDedupTests(unittest.TestCase):
         with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
             sections, steps, _ = analyze_pdf(b"%PDF-test", client)
         client.run.assert_not_called()
-        self.assertEqual([step.title for step in steps], ["포장 조립", "지정한 위치에 조립할 것."])
+        self.assertEqual([step.title for step in steps], ["포장 조립", "표시한 자리에 배치할 것."])
         self.assertEqual(steps[1].tool, "전동 드릴")
         self.assertIsNone(steps[1].spec)
         self.assertTrue(steps[1].columns_verified)
@@ -110,17 +110,17 @@ class PdfDedupTests(unittest.TestCase):
             {"first": 2, "last": 2, "facts": None},
             {"first": 3, "last": 4, "facts": None},
         ])
-        text = "DF13, DC01\n2. FS048A-IN040-B044\n1. 식별자를 확인합니다.\nDF13"
+        text = "XX01, YY01\n2. XX000X-XX000-X000\n1. 식별자를 확인합니다.\nXX01"
         sections, steps, warnings = analyze_pages(client, text)
         self.assertEqual(sections[0]["text"], text)
-        self.assertEqual([step.quote for step in steps], ["1. 식별자를 확인합니다.\nDF13"])
+        self.assertEqual([step.quote for step in steps], ["1. 식별자를 확인합니다.\nXX01"])
         self.assertEqual(warnings, [])
 
     def test_split_material_identifiers_are_filtered_only_in_the_material_section(self):
         heading = "사용 자재/심볼 | 품명 | 규격 | 수량 | 연결 자재/심볼 | 작업 위치 (사진)"
-        body = (heading.replace(" | ", " ") + "\nFUSE,\nDF13,\nSW1 퓨즈 M6 1EA"
-                "\n지정한 위치에 조립할 것.\n고정 및 체결 자재.\n1. DF13을 확인합니다.")
-        table = (heading + "\nFUSE, SW1 | 퓨즈 | M6 | 1EA | DF13, DF14 | 지정한 위치에 조립할 것."
+        body = (heading.replace(" | ", " ") + "\nFUSE,\nXX01,\nZZ1 퓨즈 M6 1EA"
+                "\n표시한 자리에 배치할 것.\n고정 및 체결 자재.\n1. XX01을 확인합니다.")
+        table = (heading + "\nFUSE, ZZ1 | 퓨즈 | M6 | 1EA | XX01, XX02 | 표시한 자리에 배치할 것."
                  "\n고정 및 체결 자재.")
         sources = [{"locator":"PDF 1쪽", "text":body}, {"locator":"PDF 1쪽 1번 표", "text":table}]
         client = Mock()
@@ -131,7 +131,7 @@ class PdfDedupTests(unittest.TestCase):
         with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
             sections, steps, _ = analyze_pdf(b"%PDF-test", client)
         self.assertEqual([call.args[1]["lines"][0]["id"] for call in client.run.call_args_list], [5, 7])
-        self.assertEqual([step.title for step in steps], ["지정한 위치에 조립할 것.", "DF13을 확인합니다."])
+        self.assertEqual([step.title for step in steps], ["표시한 자리에 배치할 것.", "XX01을 확인합니다."])
         self.assertEqual(sections[0]["text"], body)
 
     def test_same_prediction_preserves_each_source_and_order_validation(self):
