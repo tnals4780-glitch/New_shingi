@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
-from database.db.training import dump
+from database.db.training import dump, email_owners
 from Back_end.app.training.package import package
 from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, begin as queue_manual, upload as register_manual
@@ -253,11 +253,11 @@ def me(user=Depends(identity), training=Depends(service)):
 
 @routes.put('/me/mail')
 def mail_settings(payload: MailSettings, user=Depends(identity), training=Depends(service)):
-    taken = training.repo.one('SELECT username FROM users WHERE email=? AND username<>?', (payload.email.lower(), user[0]))
-    if payload.email and taken:
-        raise InputError('다른 계정이 쓰는 이메일이에요.')
-    training.repo.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
-                          (payload.email.lower(), ''.join('1' if on else '0' for on in payload.mail), user[0]))
+    with training.repo.connect(write=True) as db:
+        if any(row['username'] != user[0] for row in email_owners(db, payload.email)):
+            raise InputError('다른 계정이 쓰는 이메일이에요.')
+        db.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
+                   (payload.email.lower(), ''.join('1' if on else '0' for on in payload.mail), user[0]))
     return me(user, training)
 
 
@@ -273,9 +273,8 @@ def forgot(payload: Forgot, request: Request, training=Depends(service)):
     """재설정 링크(30분, 한 번만)를 메일로 보낸다. 가입 여부를 드러내지 않게 늘 같은 답을 준다."""
     request.app.state.sessions.check_rate(client_ip(request))
     with training.repo.connect(write=True) as db:
-        user = db.execute("""SELECT username, email FROM users
-                             WHERE enabled=1 AND digest<>'!' AND email<>'' AND email=?""",
-                          (payload.email.lower(),)).fetchone()
+        owners = email_owners(db, payload.email)
+        user = owners[0] if len(owners) == 1 and owners[0]['enabled'] and owners[0]['digest'] != '!' else None
         if user:
             token = secrets.token_urlsafe(32)
             db.execute('DELETE FROM password_resets WHERE username=? OR expires<?', (user['username'], time.time()))
@@ -355,6 +354,8 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
         with training.repo.connect(write=True) as db:
             if db.execute('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', (payload.username,)).fetchone():
                 raise InputError('이미 사용 중인 아이디입니다.')
+            if email_owners(db, payload.email):
+                raise InputError('다른 계정이 쓰는 이메일이에요.')
             db.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
                        (payload.username, digest, payload.role, payload.email.lower()))
     except sqlite3.IntegrityError as exc:

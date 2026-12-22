@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 from contextlib import contextmanager
 
@@ -11,6 +12,25 @@ def dump(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+def email_owners(db, email):
+    return db.execute('''SELECT username, email, enabled, digest FROM users
+                         WHERE trim(email) <> '' AND lower(trim(email))=? LIMIT 2''',
+                      (email.strip().lower(),)).fetchall()
+
+
+def ensure_email_index(db):
+    # 중복이 남아 있으면 데이터는 보존하고 다음 기동 때 다시 시도한다.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='users_unique_email'").fetchone():
+        return
+    duplicates = db.execute('''SELECT count(*) FROM (
+        SELECT lower(trim(email)) FROM users WHERE trim(email) <> ''
+        GROUP BY lower(trim(email)) HAVING count(*) > 1)''').fetchone()[0]
+    if duplicates:
+        logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', duplicates)
+    else:
+        db.execute((MIGRATIONS / '009_email.sql').read_text(encoding='utf-8'))
+
+
 class Repository:
     def __init__(self, path):
         self.path = path
@@ -20,7 +40,13 @@ class Repository:
             version = self._bridge_directory_numbering(db, version)
             for migration in sorted(MIGRATIONS.glob('*.sql')):
                 number = int(migration.name.split('_', 1)[0])
-                if number > version:
+                if number == 9:
+                    db.execute('BEGIN IMMEDIATE')
+                    ensure_email_index(db)
+                    if version < 9:
+                        db.execute('PRAGMA user_version = 9')
+                    db.commit()
+                elif number > version:
                     db.executescript(
                         'BEGIN IMMEDIATE;\n' + migration.read_text(encoding='utf-8') +
                         f'\nPRAGMA user_version = {number};\nCOMMIT;'

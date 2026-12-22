@@ -118,3 +118,18 @@ class Mail(Account):
         self.assertEqual(text.count('내일 자동 삭제'), 1)
         self.assertIn('boss@example.com', text)
         self.assertNotIn('확인할 항목', text)
+
+    def test_email_collision(self):
+        payload = dict(username='first', password='oldpassword1234', email='Test@example.com')
+        self.admin.post('/api/learners', json=payload).raise_for_status()
+        payload.update(username='other', email='test@example.com')
+        self.assertEqual(self.admin.post('/api/learners', json=payload).status_code, 422)
+        self.assertEqual(self.admin.put('/api/me/mail', json=dict(email=payload['email'], mail=[True]*3)).status_code, 422)
+
+    def test_ambiguous_reset_is_not_sent(self):
+        training = self.admin.app.state.training
+        with training.repo.connect() as db:
+            owners = [db.execute("SELECT * FROM users WHERE username='admin'").fetchone()] * 2
+        with patch('Back_end.app.api.training.email_owners', return_value=owners), patch('Back_end.app.api.training.later') as send:
+            self.admin.post('/api/password/forgot', json={'email': 'same@example.com'}).raise_for_status()
+            send.assert_not_called()
