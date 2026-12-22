@@ -65,6 +65,6 @@ TOPICS = {'review': 0, 'ready': 1, 'expiring': 2}
 def notify_admins(repo, folder, topic, subject, text):
     """알림을 켠 관리자에게 보낸다. 지침서에는 올린 사람 기록이 없어 관리자 전체에게 보낸다."""
     index = TOPICS[topic]
-    for user in repo.many("SELECT email, mail_prefs FROM users WHERE role='admin' AND email<>''"):
+    for user in repo.many("SELECT email, mail_prefs FROM users WHERE enabled=1 AND role='admin' AND email<>''"):
         if user['mail_prefs'][index:index + 1] == '1':
             send(folder, user['email'], subject, text)
