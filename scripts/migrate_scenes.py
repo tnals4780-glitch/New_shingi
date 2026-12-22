@@ -1,6 +1,8 @@
 """Offline, resumable scene export. Retain all inline originals."""
 import argparse
 import json
+import logging
+import sqlite3
 from pathlib import Path
 
 from Back_end.app.training import scenes
@@ -14,23 +16,35 @@ def migrate(repo, root):
         try:
             with repo.connect(write=True) as db:
                 course = db.execute('SELECT * FROM courses WHERE id=?', (key,)).fetchone()
-                if not course:
+                if not course or course['status'] == 'generating':
                     continue
                 body = json.loads(course['body'])
+                if not isinstance(body, dict):
+                    raise ValueError('invalid body')
                 if 'scenes' not in body:
                     continue
                 asset = body.get('video_asset', key)
                 scenes.checked(scenes.folder(root, asset) / 'lesson.mp4')
-                if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
-                                  (asset, course['manual'], course['revision'])).fetchone():
+                owner = db.execute('SELECT body FROM courses WHERE id=? AND manual=? AND revision=?',
+                                   (asset, course['manual'], course['revision'])).fetchone()
+                if not owner:
                     raise ValueError('asset mismatch')
+                if asset != key:
+                    original = json.loads(owner['body'])
+                    if not isinstance(original, dict) or original.get('video_asset', asset) != asset:
+                        raise ValueError('invalid owner')
+                    expected = (scenes.load(root, asset, original['scene_file'])
+                                if 'scene_file' in original else original.get('scenes'))
+                    if expected != body['scenes']:
+                        raise ValueError('shared scene mismatch')
                 if 'scene_file' in body:
                     if scenes.load(root, asset, body['scene_file']) != body['scenes']:
                         raise ValueError('scene mismatch')
                     continue
                 body['scene_file'] = scenes.save(root, asset, body['scenes'])
                 db.execute('UPDATE courses SET body=? WHERE id=?', (dump(body), key))
-        except (OSError, ValueError, RuntimeError, TypeError):
+        except (sqlite3.Error, OSError, ValueError, RuntimeError, TypeError) as exc:
+            logging.warning("Scene migration failed for %s (%s)", key, type(exc).__name__)
             failures.append(key)
     return failures
 

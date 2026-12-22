@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import time
 import logging
 from shutil import rmtree
@@ -176,7 +177,12 @@ class Training:
                                'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'])
 
     def drain_cleanup(self):
-        for row in self.repo.many('SELECT asset FROM media_cleanup'):
+        try:
+            pending = self.repo.many('SELECT asset FROM media_cleanup')
+        except sqlite3.Error:
+            LOGGER.exception('Media cleanup queue unavailable')
+            return
+        for row in pending:
             key = row['asset']
             try:
                 with self.repo.connect(write=True) as db:
@@ -187,7 +193,7 @@ class Training:
                     if target.exists():
                         rmtree(target)
                     db.execute('DELETE FROM media_cleanup WHERE asset=?', (key,))
-            except (OSError, ValueError, RuntimeError):
+            except (sqlite3.Error, OSError, ValueError, RuntimeError):
                 LOGGER.warning('Media cleanup deferred: %s', key)
 
     def delete_manual(self, manual_id):
@@ -260,8 +266,12 @@ class Training:
                 body.pop('scenes', None)
             elif 'scenes' in body:
                 asset = body.setdefault('video_asset', options.base)
-                self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
-                body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
+                try:
+                    folder = self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
+                    scenes.checked(folder / 'lesson.mp4')
+                    body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
+                except (OSError, RuntimeError, ValueError) as exc:
+                    raise InputError('기존 영상 파일을 확인한 뒤 다시 생성해 주세요.') from exc
             for kind in kinds:
                 body['items'][kind] = {'status': 'generating', 'step_ids': options.steps or []}
             if options.media:
