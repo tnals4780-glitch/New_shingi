@@ -58,6 +58,7 @@ async function main(){
    const el=form.locator('[name="'+k+'"]')
    if(v===true)await el.check()
    else if(k==='choice')await el.nth(v).check()
+   else if(k==='id'&&await el.first().evaluate(x=>x.tagName)==='SELECT')await el.selectOption(v)
    else if(/^a\d+$/.test(k)&&await el.first().getAttribute('type')==='radio')await form.locator('[name="'+k+'"][value="'+v+'"]').check()
    else await el.fill(v)
   }
@@ -80,14 +81,13 @@ async function main(){
  }
  const pw='Synthetic-Test-123',dept='교육',id='employee',source=real?'사고 보고서는 당일 제출합니다.\n연결 나사 3EA 조립합니다.\n덮개 볼트 네 개를 끼웁니다.\n받침대 볼트를 23 N·m 로 조입니다.\n전원부 덮개를 천천히 분리합니다.\n고객 정보는 외부에 공유하지 않습니다.\n상태를 다시 한 번 살핍니다.':'보고는 당일 합니다.'
  await layout(c)
- await submit(a,'create',{id:'manager',pw,company:'가상 회사',key:'demo'})
+ // 로그인 화면 없이 데모 관리자로 바로 들어간다
+ assert.equal(await a.locator('form[action="/login"],form[action="/join"],form[action="/create"]').count(),0)
+ await a.getByText('데모 회사 · 관리자 · manager').waitFor()
  await a.locator('details > summary').first().click()
  await submit(a,'chart',{tree:'본사 / 인재개발 / 교육\n본사 / 기술 / 개발'})
- await submit(a,'invite',{dept,id})
- const code=await a.locator('form[action="/cancel"] input').inputValue()
- await submit(c,'join',{id,pw,code})
- await submit(c,'logout')
- await submit(c,'login',{id,pw})
+ await submit(c,'as',{id})
+ await c.getByText('데모 회사 · 교육 · employee').waitFor()
  await a.locator('.drills summary').click()
  let coords=[[.125,.25],[.875,.75]]
  if(drawing){
@@ -377,8 +377,7 @@ async function main(){
   await submit(c,'growth/avatar',{share:true})
  }
  const b=await open(1200)
- await submit(a,'invite',{dept,id:'colleague'})
- await submit(b,'join',{id:'colleague',pw,code:await a.locator('form[action="/cancel"] input').inputValue()})
+ await submit(b,'as',{id:'colleague'})
  async function enter(p){
   await p.locator('a[href="/office"]').click()
   await p.getByText('연결됨').waitFor()

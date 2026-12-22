@@ -182,7 +182,9 @@ for(const [number,limit,outcome] of [[3,'66.7','이수'],[4,'66.8','미이수']]
 
 await c('voice',{n,lines},400)
 await a('disable',{n:'kim'})
-assert.match(await c(),/로그인/)
+// 회수된 계정은 이어 쓰지 못하고 데모 관리자 화면으로 돌아간다
+const away=await c()
+assert.ok(away.includes('데모 회사 · 관리자 · manager')&&!away.includes('kim'))
 const items=await generate(source)
 assert.throws(()=>validate(items,'다른 내용'))
 const codes=[]
