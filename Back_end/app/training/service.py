@@ -2,6 +2,7 @@ import json
 import time
 import logging
 from shutil import rmtree
+from . import scenes
 from uuid import uuid4
 
 from Back_end.app.documents.extract import InputError
@@ -19,7 +20,7 @@ from Back_end.app.messaging import mail
 
 LOGGER = logging.getLogger(__name__)
 KINDS = {'video': VideoContent, 'quiz': QuizContent, 'game': GameContent}
-CONTENT_FIELDS = {'video': ('scenes', 'format', 'voice', 'video_asset'),
+CONTENT_FIELDS = {'video': ('scene_file', 'scenes', 'format', 'voice', 'video_asset'),
                   'quiz': ('quiz',), 'game': ('cards', 'order')}
 
 
@@ -258,9 +259,11 @@ class Training:
                     document=document)
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
+                    scenes.folder(self.files, key)
                     voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
                                          media=selected, windows_voice=self.windows_voice or bool(selected),
                                          encoding=self.encoding)
+                    clean['scene_file'] = scenes.save(self.files, key, clean.pop('scenes'))
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
                 body['items'][kind] = {**body['items'][kind], 'status': 'ready', 'generator': version,
