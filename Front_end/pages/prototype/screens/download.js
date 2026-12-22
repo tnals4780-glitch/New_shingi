@@ -98,7 +98,7 @@ Pages['/download'] = {
       const m = L.manual && L.manual.id === c.manual ? L.manual : null
       const err = L.error ? `<div class="notice red small" role="alert">${esc(L.error)}</div>` : ''
       const file = `<div class="card file-card"><span class="doc-icon">🗂️</span><div class="grow"><strong>${esc(c.process)} · ${esc(c.version)}</strong>
-        <div class="muted small">오프라인 HTML 묶음(ZIP) · 교육 영상 · 미니게임 · 퀴즈</div></div></div>`
+        <div class="muted small">오프라인 HTML 묶음(ZIP) · 교육 영상 · 미니게임 · 퀴즈 · 검수기록.csv</div></div></div>`
       if (!m) return `${header()}<main class="page narrow">${steps(3)}<h1>다운로드</h1>${err}${file}<p class="muted">보관 기간을 불러오는 중…</p></main>`
       const left = `<b id="countdown" data-end="${m.expires}">${leftLabel(m)}</b>`
       if (m.downloaded) {

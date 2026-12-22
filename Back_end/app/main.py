@@ -13,13 +13,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from Back_end.app.agents.registry import GENERATORS, resolve
+from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.theme import THEMES
 from Back_end.app.agents.video.resources import settings
 from Back_end.app.documents.extract import InputError
 from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
-from database.db.training import Repository
+from database.db.training import Repository, email_owners, invalidate_resets, normalize_email
 from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
 from Back_end.app.training import retention
@@ -34,7 +35,7 @@ async def clean_expired(training):
     every = max(60, int(os.getenv('WISYNC_SWEEP_SECONDS', '600')))
     while True:
         try:
-            await asyncio.to_thread(retention.sweep, training)
+            await asyncio.get_running_loop().run_in_executor(training.notifications, retention.sweep, training)
         except Exception:  # 지우기가 실패해도 서버는 계속 돈다. 다음 차례에 다시 한다.
             logging.getLogger(__name__).exception('자동 삭제 중 오류')
         await asyncio.sleep(every)
@@ -48,14 +49,22 @@ def create_app():
         assets = directory / 'media'
         assets.mkdir(exist_ok=True, mode=0o700)
         repo = Repository(directory / 'training.sqlite')
-        if not repo.one("SELECT username FROM users WHERE username='admin'"):
-            password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
-            if len(password) < 12:
-                raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
-            repo.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
-        if os.getenv('WISYNC_ADMIN_EMAIL', '').strip():
-            # 관리자 알림·비밀번호 찾기 메일 주소. 내 정보 화면에서 바꿀 수도 있다.
-            repo.execute("UPDATE users SET email=? WHERE username='admin' AND email=''", (os.environ['WISYNC_ADMIN_EMAIL'].strip().lower(),))
+        repo.recover_interrupted_jobs()
+        with repo.connect(write=True) as db:
+            admin = db.execute("SELECT email FROM users WHERE username='admin'").fetchone()
+            if not admin:
+                password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
+                if len(password) < 12:
+                    raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
+                db.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)',
+                           ('admin', password_digest(password), 'admin'))
+            email = normalize_email(os.getenv('WISYNC_ADMIN_EMAIL', ''))
+            if email and (not admin or not admin['email']):
+                if email_owners(db, email):
+                    logging.warning('이미 사용 중인 관리자 초기 이메일을 적용하지 않았습니다.')
+                else:
+                    invalidate_resets(db, 'admin')
+                    db.execute("UPDATE users SET email=?, email_key=? WHERE username='admin'", (email, email))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
         port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')
@@ -71,24 +80,40 @@ def create_app():
             renderer = (renderer[0], renderer[1], str(Path(renderer[2]).resolve()), renderer[3], renderer[4])
         if renderer[4] not in THEMES:
             raise RuntimeError('지원하지 않는 영상 테마입니다.')
+        try:
+            encoding = codec.configured()
+        except InputError as exc:
+            raise RuntimeError(str(exc)) from None
         generators = {kind: resolve(kind, os.getenv(f'WISYNC_{kind.upper()}_GENERATOR', 'default'))
                       for kind in GENERATORS}
         pool = ThreadPoolExecutor(max_workers=1)
+        notifications = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notifications")
         app.state.training = Training(repo, assets, model, renderer, pool, generators,
-                                      windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision)
+                                      notifications=notifications, windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
+                                      encoding=encoding)
         app.state.sessions = SessionBook()
+        app.state.training.drain_cleanup()
+        app.state.training.resume_waiting()
         cleaner = asyncio.create_task(clean_expired(app.state.training))
         try:
             yield
         finally:
             cleaner.cancel()
+            app.state.training.closing = True
+            notifications.shutdown(wait=True)
             pool.shutdown(wait=True, cancel_futures=False)
+            app.state.training.delivery.shutdown()
 
     app = FastAPI(title='WI-Sync', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(InputError)
     async def invalid_input(request, exc):
-        return JSONResponse({'detail': str(exc)}, status_code=422)
+        body = {'detail': str(exc)}
+        # 게시 거절 등 원인을 구분해야 하는 오류는 code(원인)와 action(다음에 할 일)을 함께 보낸다.
+        for field in ('code', 'action', 'mismatches'):
+            if getattr(exc, field, None):
+                body[field] = getattr(exc, field)
+        return JSONResponse(body, status_code=422)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):

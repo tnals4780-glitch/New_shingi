@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from Back_end.app.documents.analyze import MAX_DOCUMENT_STEPS
 
@@ -43,15 +43,39 @@ class Outline(Model):
     steps: list[Step] = Field(min_length=1, max_length=32)
 
 
+class ReviewStep(Step):
+    # 원문과 다르지만 담당자가 사유를 적고 확정한 값 {값: 사유}. AI가 채우지 못하게 Step과 나눈다.
+    confirmed: dict[str, str] = Field(default_factory=dict, max_length=16)
+
+    @model_validator(mode='after')
+    def valid_confirmations(self):
+        if any(not value.strip() or not reason.strip() or len(reason) > 500 for value, reason in self.confirmed.items()):
+            raise ValueError('Invalid confirmation')
+        return self
+
+    @model_serializer(mode='wrap')
+    def without_empty_confirmations(self, handler):
+        # 확정한 값이 없으면 칸을 만들지 않는다. 이 기능 전에 승인한 자료와 그대로 비교할 수 있다.
+        data = handler(self)
+        if not data.get('confirmed'):
+            data.pop('confirmed', None)
+        return data
+
+
 class Review(Outline):
-    steps: list[Step] = Field(min_length=1, max_length=MAX_DOCUMENT_STEPS)
+    steps: list[ReviewStep] = Field(min_length=1, max_length=MAX_DOCUMENT_STEPS)
     revision: int = Field(ge=0)
     approve: bool = False
+    without_held: bool = False  # 보류한 단계는 빼고 승인
 
 
-class Login(Model):
+class Credentials(Model):
     username: str = Field(pattern=r'^[a-zA-Z0-9_.-]{2,40}$')
     password: str = Field(min_length=8, max_length=180)
+
+
+class Login(Credentials):
+    new_password: str | None = Field(default=None, max_length=180)
 
 
 class Answers(Model):
@@ -96,7 +120,7 @@ class PasswordCheck(Model):
 EMAIL = r'^$|^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$'
 
 
-class Account(Login):
+class Account(Credentials):
     role: Literal['educator', 'learner'] = 'learner'
     email: str = Field(default='', max_length=254, pattern=EMAIL)
 
@@ -115,7 +139,7 @@ class PasswordReset(Model):
     new: str = Field(min_length=1, max_length=180)
 
 
-class Scene(Step):
+class Scene(ReviewStep):
     id: int = Field(ge=1)
 
 

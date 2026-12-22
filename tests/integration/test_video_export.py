@@ -3,12 +3,12 @@ import os
 import secrets
 import shutil
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from tests.integration.waiting import wait_for_course
 from PIL import Image
 
 from Back_end.app.agents.video.resources import settings
@@ -67,11 +67,7 @@ class VideoExportTests(unittest.TestCase):
         wrong = dict(data, media=dict(data['media'], collection='B'))
         self.assertEqual(client.post(url + '/generate', json=wrong).status_code, 422)
         key = client.post(url + '/generate', json=data).json()['id']
-        for _ in range(100):
-            course = client.get('/api/courses/' + key).json()
-            if course['status'] != 'generating':
-                break
-            time.sleep(.1)
+        course = wait_for_course(client, key)
         self.assertEqual(course['status'], 'review', course)
         self.assertEqual(course['body']['voice'], 'recorded')
         self.assertEqual(course['body']['items']['video']['media']['choices'], [refs])

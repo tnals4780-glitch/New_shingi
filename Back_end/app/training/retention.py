@@ -45,36 +45,38 @@ def describe(row, now=None):
 
 
 def mark_downloaded(repo, manual_id):
-    repo.execute('UPDATE manuals SET downloaded=?, warned=NULL WHERE id=? AND downloaded IS NULL', (time.time(), manual_id))
+    repo.execute('UPDATE manuals SET downloaded=?, warned=NULL WHERE manual_id=? AND downloaded IS NULL', (time.time(), manual_id))
 
 
 def extend(repo, manual_id):
     with repo.connect(write=True) as db:
-        row = db.execute('SELECT status, downloaded, extended FROM manuals WHERE id=?', (manual_id,)).fetchone()
+        row = db.execute('SELECT status, downloaded, extended FROM manuals WHERE manual_id=?', (manual_id,)).fetchone()
         if not row:
             raise LookupError('지침서를 찾을 수 없습니다.')
         if row['extended']:
             raise InputError('7일 연장은 한 번만 할 수 있습니다.')
         if row['downloaded'] or row['status'] not in REVIEWING:
             raise InputError('확인 중인 작업만 7일 연장할 수 있습니다.')
-        db.execute('UPDATE manuals SET extended=1, warned=NULL WHERE id=?', (manual_id,))
+        db.execute('UPDATE manuals SET extended=1, warned=NULL WHERE manual_id=?', (manual_id,))
 
 
 def sweep(training, now=None):
     """보관 기간이 지난 작업을 지운다. 콘텐츠를 만드는 중이면 끝난 뒤 다음 차례에 지운다."""
     if not enabled():
         return []
+    training.drain_cleanup()
     now = time.time() if now is None else now
-    rows = training.repo.many('SELECT id, process, version, status, created, kept_from, downloaded, extended, warned FROM manuals')
+    rows = training.repo.many('''SELECT manual_id AS id, process, version, status, created, kept_from, downloaded, extended, warned,
+                                     owner_username AS owner FROM manuals''')
     removed = []
     for row in rows:
         if expires(row) > now:
             if expires(row) - now <= DAY and not row['warned']:
-                training.repo.execute('UPDATE manuals SET warned=? WHERE id=?', (now, row['id']))
+                training.repo.execute('UPDATE manuals SET warned=? WHERE manual_id=?', (now, row['id']))
                 mail.notify_admins(training.repo, training.files.parent, 'expiring',
                                    f'[WI-Sync] 내일 자동 삭제: {row["process"]}',
                                    f'"{row["process"]} · {row["version"]}" 작업이 하루 뒤 서버에서 자동으로 지워져요. '
-                                   '필요하면 지금 결과물을 받거나, 확인 중인 작업은 7일 연장해 주세요.')
+                                   '필요하면 지금 결과물을 받거나, 확인 중인 작업은 7일 연장해 주세요.', row['owner'], deliver=training.delivery.submit)
             continue
         try:
             training.delete_manual(row['id'])
