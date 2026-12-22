@@ -6,7 +6,7 @@
 | --- | --- |
 | `db/` | DB 연결, 트랜잭션, 조회·저장 (`training.py`) |
 | `db/directory/` | PostgreSQL 사원·부서·계정, 기업별 사원 CSV·JSON 반입 (CLI) |
-| `migrations/` | SQLite 교육 DB 변경 이력 (`001`~`008`) |
+| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`010`) |
 | `migrations/postgresql/` | PostgreSQL 사원 디렉터리 변경 이력과 권한 SQL |
 | `requirements.txt` | PostgreSQL 연결(`psycopg`)과 비밀번호 해시(`argon2-cffi`) |
 
@@ -14,9 +14,64 @@
 
 DB 구조를 바꿀 때는 기존 데이터 보존과 복구 방법을 확인합니다.
 
+## 파일 구조
+
+~~~text
+database/
+├─ README.md, requirements.txt
+├─ db/
+│  ├─ training.py (SQLite Repository)
+│  └─ directory/
+│     ├─ postgres.py, cli.py
+│     ├─ accounts.py, roster.py, exchange.py
+│     └─ sync_training.py (사원 계정 → 교육 계정)
+└─ migrations/
+   ├─ sqlite/ (교육 서버가 번호순 적용)
+   └─ postgresql/
+      ├─ 001_employee_directory.sql, 002_directory_exchange.sql
+      └─ grants/directory.sql, grants/exchange.sql
+~~~
+
+### 부모 → 자식 FK 관계
+
+여러 부모를 둔 표는 반복 표시했습니다.
+
+~~~text
+SQLite 교육 8표
+users
+├─ results
+├─ password_resets (사용자 삭제 시 CASCADE)
+└─ publication_requests (requester)
+manuals
+├─ courses
+│  ├─ results
+│  └─ publication_requests (course)
+├─ approved_snapshots
+│  └─ publication_requests (manual, revision)
+├─ publication_requests (manual)
+└─ review_log
+
+PostgreSQL wisync 업무 11표 + 이력 1표
+departments
+└─ employees
+   ├─ user_accounts
+   │  ├─ account_roles
+   │  ├─ account_activation_tokens
+   │  └─ account_sessions
+   └─ exchange_identity
+roles → account_roles
+exchange_installation
+├─ exchange_identity
+└─ exchange_receipt
+employee_import_batches → exchange_receipt
+schema_migrations (독립)
+~~~
+
+user_accounts.id와 users.directory_account_id는 서로 다른 DB의 논리적 연결입니다. PostgreSQL bigint와 SQLite INTEGER의 정수 범위는 호환됩니다. SQLite 008의 protect_directory_user는 연결된 사용자의 DELETE를 차단합니다. PostgreSQL 업무 SQL에는 별도 사용자 정의 트리거가 없습니다.
+
 ## 교육 계정 동기화
 
-서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 006이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
+서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 007이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
 
 두 requirements.txt 의존성을 설치하고 서버와 같은 WISYNC_DATA_DIR 및 해당 사업장 DATABASE_URL로 저장소 루트에서 실행합니다.
 
@@ -35,3 +90,23 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 - init-password와 reset-password는 기존 세션과 재설정 링크를 무효화합니다. 사원은 로그인 화면에서 사번과 임시 암호를 입력한 후 다른 새 암호를 두 번 입력합니다. 변경이 완료되어야 세션이 발급됩니다. 재설정 후에도 첫 로그인 변경 규칙이 적용됩니다.
 - 사원은 자가 탈퇴할 수 없습니다. 디렉터리 CLI로 계정을 비활성화하거나 퇴사 처리한 후 즉시 sync를 실행합니다. 같은 사람이 쓰던 별도 로컬 계정은 자동 차단되지 않으므로 별도로 점검합니다.
 - 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(id, employee_id, status), employees(id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
+
+### 009 조회 인덱스와 010 이메일 키
+
+009는 results(course), publication_requests(manual), publication_requests(requester), password_resets(username)에 조회 인덱스를 추가합니다. 010은 개발판 v9의 이메일 표현식 인덱스를 제거하고 users.email_key를 추가합니다. 서버의 Repository로 이관하면 한 트랜잭션에서 기존 주소를 보존하고 Python strip().lower()로 키를 채웁니다. 빈 주소와 공백뿐인 주소의 키는 NULL입니다. 고유 인덱스 users_unique_email은 NULL이 아닌 키만 검사합니다. SQLite 사용자 정의 함수 등록은 필요 없습니다.
+
+교육 서버는 DB 하나당 한 프로세스로 기동합니다. 시작 시 중단 작업을 복구하므로 다른 서버가 같은 DB에서 실행 중이면 먼저 종료하세요. 이관 전에 서버와 동기화를 중지하고 데이터 폴더 전체를 백업합니다. 이전 코드로 되돌릴 때는 그 버전의 백업을 함께 복원합니다.
+
+외부 도구에서는 email_key를 직접 수정하지 말고 email만 입력합니다. 외부 INSERT에서는 키가 NULL로 시작하고, 주소만 바꾸면 트리거가 기존 키를 비웁니다. 앱은 키가 없는 주소도 직접 정규화해 검사합니다. 외부 쓰기 자체는 중복 주소를 허용하므로 변경 후 서버를 다시 시작해 키와 중복 검사를 갱신한 다음 아래 SQL로 확인하세요.
+
+~~~sql
+SELECT dense_rank() OVER (ORDER BY email_key) AS duplicate_group, username
+FROM users WHERE email_key IN (
+  SELECT email_key FROM users WHERE email_key IS NOT NULL
+  GROUP BY email_key HAVING count(*) > 1
+);
+~~~
+
+중복이 있으면 버전 10은 기록하고 고유 인덱스만 보류합니다. 로그에는 중복 그룹 수만 남깁니다. 중복 주소는 기존 재설정 링크를 무효화하고 새 링크도 발급하지 않습니다. 메일 알림 설정을 바꾸려면 먼저 주소를 정정하거나 비우세요. 계정별 주소를 정정한 후 재기동하면 고유 인덱스를 다시 생성합니다.
+
+다음 이관은 011부터 작성하고 LATEST_VERSION을 올립니다. 고유 인덱스 보류 상태와 users 재작성 시 키 갱신 및 트리거 보존을 검증하세요.

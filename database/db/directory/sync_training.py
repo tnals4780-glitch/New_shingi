@@ -1,6 +1,7 @@
 """발급 계정 동기화와 교육용 최초 암호 설정."""
 import argparse
 import getpass
+import logging
 import os
 import re
 import sqlite3
@@ -8,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 from Back_end.app.api.auth import password_digest
+from database.db.training import invalidate_resets
 
 
 ROSTER = """
@@ -17,9 +19,16 @@ FROM wisync.user_accounts a JOIN wisync.employees e ON e.id=a.employee_id ORDER 
 """
 
 
+def supported_number(name):
+    return bool(re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}', name)) and name.lower() != 'admin'
+
+
 def sync(db, pg):
     """PG 결과를 모두 읽고 나서 SQLite 쓰기 잠금을 획득한다."""
     rows = list(pg.execute(ROSTER))
+    invalid = sum(not supported_number(row['employee_number']) for row in rows)
+    if invalid:
+        logging.warning('동기화 사전 검사에서 지원하지 않는 사번 %d건 제외 (영문·숫자·_.- 2~40자, admin 제외)', invalid)
     with db:
         db.execute('BEGIN IMMEDIATE')
         return apply_rows(db, rows)
@@ -31,12 +40,11 @@ def apply_rows(db, rows):
     for row in rows:
         key, name = row['id'], row['employee_number']
         role = next((r for r in ('admin', 'educator', 'learner') if r in row['roles']), None)
-        if key in linked and linked[key] != name:
+        if not supported_number(name) or (key in linked and linked[key] != name):
             conflicts += 1
             continue
         if key not in linked:
-            if (not re.fullmatch(r'[a-zA-Z0-9_.-]{2,40}', name) or name.lower() == 'admin'
-                    or db.execute('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', (name,)).fetchone()):
+            if db.execute('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', (name,)).fetchone():
                 conflicts += 1
                 continue
             db.execute("""INSERT INTO users(username, digest, role, directory_account_id, enabled)
@@ -60,7 +68,7 @@ def initialize(db, name, password, *, reset=False):
                          WHERE username=? AND directory_account_id IS NOT NULL
                          AND enabled=1 AND (digest='!' OR ?)""", (password_digest(password), name, reset)).rowcount:
         raise SystemExit('활성 사원과 최초 설정 여부를 확인하세요.')
-    db.execute('DELETE FROM password_resets WHERE username=?', (name,))
+    invalidate_resets(db, name)
 
 
 def main():
