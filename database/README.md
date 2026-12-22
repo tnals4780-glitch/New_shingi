@@ -93,17 +93,25 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 
 ### 009 이메일 중복 처리
 
-빈 주소를 제외하고 SQLite lower(trim(email)) 기준으로 고유성을 검사합니다. 앱은 저장 전에 소문자로 변환합니다.
+앱과 SQLite 함수 wisync_email은 같은 Python strip().lower()를 사용합니다. 탭·유니코드 공백을 양쪽에서 제거하고 유니코드 소문자로 변환하며 빈 주소는 제외합니다.
+Repository와 동기화 CLI가 함수를 등록합니다. 별도 Python 도구에서는 진단 SQL, 무결성 검사, 쓰기 전에 database.db.training의 register_email(db)를 호출하세요. 기본 sqlite3 콘솔에는 이 함수가 없습니다.
+초기 v9의 기존 고유 인덱스는 보존하며 새 규칙의 인덱스를 users_unique_email_unicode로 추가합니다. 백업과 같은 버전의 코드로만 복구하세요.
+중복 주소는 기존 재설정 링크도 무효화하며 같은 주소로 메일 알림 설정만 바꿀 다른 주소를 입력하거나 주소를 비우세요.
 기존 중복이 있으면 009 버전은 기록하고 고유 인덱스만 보류합니다. 로그에 주소를 노출하지 않고 중복 그룹 수를 남기며 해당 주소로 재설정 링크를 발급하지 않습니다.
 담당자가 로컬에서 아래 조회로 계정을 확인하고 개별 주소를 정정한 뒤 재기동하면 인덱스 생성을 다시 시도합니다.
 
 ~~~sql
-SELECT username FROM users WHERE lower(trim(email)) IN (
-  SELECT lower(trim(email)) FROM users WHERE trim(email) <> ''
-  GROUP BY lower(trim(email)) HAVING count(*) > 1
+SELECT dense_rank() OVER (ORDER BY wisync_email(email)) AS duplicate_group, username
+FROM users WHERE wisync_email(email) IN (
+  SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
+  GROUP BY wisync_email(email) HAVING count(*) > 1
 );
 ~~~
 
 교육 서버는 DB 하나당 한 프로세스로 기동합니다. 서버 시작 시 중단 작업을 복구하므로 다른 서버가 같은 DB에서 실행 중이면 먼저 종료합니다. Repository를 별도로 열 때는 복구가 실행되지 않습니다.
 
 009는 중복 여부와 관계없이 results(course), publication_requests(manual), publication_requests(requester), password_resets(username)에 조회 인덱스를 추가합니다. 마지막 선택적 구간을 나누는 SQL 주석을 유지하세요.
+
+009는 이메일과 조회 인덱스에 할당했습니다. 010 이후에는 LATEST_VERSION도 올리고 고유 인덱스가 보류된 DB를 지원해야 합니다. users 재작성 시 선택적 인덱스의 재시도 절차도 유지하세요. 중복이 남으면 기동마다 전체 검사와 경고를 반복하므로 담당자가 조기에 정정합니다.
+
+기존 009 SQL 원본의 lower(trim(email)) 정의는 이관 로더가 실행 시 wisync_email(email)로 바꿉니다. 직접 SQL 파일을 실행하면 같은 정규화가 적용되지 않으므로 교육 서버의 Repository로 이관하세요.

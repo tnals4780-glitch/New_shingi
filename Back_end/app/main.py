@@ -20,7 +20,7 @@ from Back_end.app.documents.extract import InputError
 from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
-from database.db.training import Repository, email_owners, invalidate_resets
+from database.db.training import Repository, email_owners, invalidate_resets, normalize_email
 from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
 from Back_end.app.training import retention
@@ -58,7 +58,7 @@ def create_app():
                     raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
                 db.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)',
                            ('admin', password_digest(password), 'admin'))
-            email = os.getenv('WISYNC_ADMIN_EMAIL', '').strip().lower()
+            email = normalize_email(os.getenv('WISYNC_ADMIN_EMAIL', ''))
             if email and (not admin or not admin['email']):
                 if email_owners(db, email):
                     logging.warning('이미 사용 중인 관리자 초기 이메일을 적용하지 않았습니다.')

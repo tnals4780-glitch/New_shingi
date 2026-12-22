@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 from Back_end.app.api.auth import password_digest
-from database.db.training import invalidate_resets
+from database.db.training import invalidate_resets, register_email
 
 
 ROSTER = """
@@ -82,6 +82,7 @@ def main():
         if password != getpass.getpass('확인: '):
             raise SystemExit('암호가 일치하지 않습니다.')
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True, timeout=10)) as db, db:
+        register_email(db)
         db.execute('PRAGMA foreign_keys=ON')
         if db.execute('PRAGMA user_version').fetchone()[0] < 8:
             raise SystemExit('교육 서버를 먼저 기동해 008을 적용하세요.')
