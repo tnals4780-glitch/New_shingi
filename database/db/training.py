@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from pathlib import Path
 
-MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations'
+MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
 
 
 def dump(value):
