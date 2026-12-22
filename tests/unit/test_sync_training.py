@@ -62,14 +62,18 @@ def test_first_login_leave_and_recovery(app):
     assert client.post('/api/login', json=login).status_code == 409
     assert client.get('/api/session').status_code == 401
     assert client.post('/api/login', json=dict(login, new_password=old)).status_code == 422
+    repo.execute("INSERT INTO password_resets VALUES('first','E01',1e12,NULL)")
     assert client.post('/api/login', json=dict(login, new_password=new)).status_code == 200
+    assert repo.one("SELECT used FROM password_resets WHERE token='first'")['used'] is not None
     assert client.post('/api/me/leave', json={'password': new}).status_code == 409
     with pytest.raises(sqlite3.IntegrityError):
         repo.execute("DELETE FROM users WHERE username='E01'")
     refresh(repo, employee())
     assert client.get('/api/session').status_code == 200
     with repo.connect(write=True) as db:
+        db.execute("INSERT INTO password_resets VALUES('second','E01',1e12,NULL)")
         initialize(db, 'E01', old, reset=True)
+        assert db.execute("SELECT used FROM password_resets WHERE token='second'").fetchone()[0] is not None
     assert client.get('/api/session').status_code == 401
     assert client.post('/api/login', json=login).status_code == 409
 
