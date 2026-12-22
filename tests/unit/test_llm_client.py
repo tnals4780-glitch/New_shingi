@@ -21,7 +21,7 @@ class ClientTests(unittest.TestCase):
         def handle(request):
             self.assertEqual(str(request.url), "http://127.0.0.1:11435/api/chat")
             body = json.loads(request.content)
-            self.assertEqual(body["model"], "qwen3:4b")
+            self.assertEqual(body["model"], "qwen3.5:9b")
             self.assertEqual(body["format"], Plan.model_json_schema())
             self.assertFalse(body["stream"])
             self.assertFalse(body["think"])
@@ -58,6 +58,8 @@ class ClientTests(unittest.TestCase):
             body = json.loads(request.content)
             self.assertEqual(body["messages"][1]["images"], ["YWJj"])
             self.assertNotIn("format", body)
+            self.assertFalse(body["think"])
+            self.assertEqual(body["options"]["temperature"], 0)
             return reply('```json\n{"image_kind":"cad","description":"도면","labels":[]}\n```')
         client = OllamaClient(model="qwen3-vl:2b-instruct", transport=httpx.MockTransport(handle))
         self.assertEqual(client.run_image(PROMPTS / "vision.md", {}, b"abc", VisualFinding).image_kind, "cad")
@@ -75,6 +77,11 @@ class ClientTests(unittest.TestCase):
         transport = httpx.MockTransport(lambda _: reply("<think>unfinished"))
         with self.assertRaises(LocalModelError):
             OllamaClient(transport=transport).chat("system", "test")
+        for model in ("qwen3:4b", "qwen3.5:9b", "qwen3-vl:4b-instruct"):
+            transport = httpx.MockTransport(lambda _: reply("prefix</think>\n\nOK"))
+            self.assertEqual(OllamaClient(model=model, transport=transport).chat("s", "t"), "OK", model)
+        transport = httpx.MockTransport(lambda _: reply("prefix</think>OK"))
+        self.assertEqual(OllamaClient(model="qwen30:1b", transport=transport).chat("s", "t"), "prefix</think>OK")
 
     def test_rejects_bad_responses_without_leaking_source(self):
         for response, code in (
