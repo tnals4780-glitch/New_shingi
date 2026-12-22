@@ -237,6 +237,10 @@ class Training:
                     for field in CONTENT_FIELDS[other]:
                         if field in base['body']:
                             body[field] = base['body'][field]
+            if 'scenes' in body:
+                asset = body['video_asset']
+                self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
+                body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
             for kind in kinds:
                 body['items'][kind] = {'status': 'generating', 'step_ids': options.steps or []}
             if options.media:
@@ -313,6 +317,7 @@ class Training:
                                    'regenerate')
             steps = approved_outline(db, course['manual'], current['revision'])
             body = json.loads(current['body'])
+            self.restore_scenes(db, course, body)
             verify_for_publication(body, steps, current['revision'], current['version'])
             self.check_video(db, course, current['revision'], body)
             db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual IN
@@ -322,18 +327,39 @@ class Training:
                           WHERE manual=? AND revision=? AND status='pending'""",
                        (course['id'], course['manual'], course['revision']))
 
+    def restore_scenes(self, db, course, body):
+        if 'scene_file' not in body:
+            return
+        try:
+            asset = body['video_asset']
+            self.asset_folder(db, course, asset)
+            restored = scenes.load(self.files, asset, body.pop('scene_file'))
+            if body.get('scenes', restored) != restored:
+                raise InputError('장면 원본 불일치')
+            body['scenes'] = restored
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise PublishError('video_missing', '영상 장면 파일을 확인할 수 없습니다.', 'regenerate') from exc
+
+    def asset_folder(self, db, course, asset):
+        path = scenes.folder(self.files, asset)
+        if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+                          (asset, course['manual'], course['revision'])).fetchone():
+            raise InputError('다른 승인본의 영상입니다.')
+        return path
+
+    def video_path(self, db, course, body):
+        try:
+            asset = body.get('video_asset')
+            if not body.get('scenes'):
+                raise InputError('영상 장면이 없습니다.')
+            return scenes.checked(self.asset_folder(db, course, asset) / 'lesson.mp4')
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise PublishError('video_missing', '영상 파일을 확인할 수 없습니다.', 'regenerate') from exc
+
     def check_video(self, db, course, revision, body):
-        """영상 참조가 이 강좌나 같은 승인본에서 만든 강좌를 가리키고, 실제 MP4 파일이 있는지 확인한다."""
-        asset = body.get('video_asset')
-        allowed = isinstance(asset, str) and (asset == course['id'] or db.execute(
-            'SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
-            (asset, course['manual'], revision)).fetchone())
-        root = self.files.resolve()
-        path = self.files / asset / 'lesson.mp4' if allowed else None
-        if (not allowed or body.get('format') != 'MP4' or not isinstance(body.get('voice'), str)
-                or path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root)):
-            raise PublishError('video_missing', '영상 파일을 찾을 수 없거나 다른 자료를 가리킵니다. 영상을 다시 생성해 주세요.',
-                               'regenerate')
+        self.video_path(db, course, body)
+        if body.get('format') != 'MP4' or not isinstance(body.get('voice'), str):
+            raise PublishError('video_missing', '영상 형식을 확인해 주세요.', 'regenerate')
 
     def score(self, course, user, kind, answers, *, record=True):
         body = course['body']
