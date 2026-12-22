@@ -110,7 +110,7 @@ class Records(unittest.TestCase):
         repo = self.training.repo
         repo.execute("UPDATE users SET email=username || '@example.com'")
         # Read only after all recipients have been processed and the file closed.
-        with patch.dict('os.environ', WISYNC_SMTP_HOST=''), patch.object(api, 'later', lambda fn, *args: fn(*args)):
+        with patch.dict('os.environ', WISYNC_SMTP_HOST=''), patch.object(api, 'later', lambda training, fn, *args: fn(*args)):
             self.upload(text='1. Prepare fixture; Torque: 10\n2. Record result')
         box = Path(self.flow.directory.name) / 'outbox.log'
         self.assertTrue(box.is_file(), '검토 알림이 outbox.log에 기록되지 않았습니다')
