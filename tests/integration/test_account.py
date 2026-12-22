@@ -1,4 +1,10 @@
 import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from database.db.training import MIGRATIONS, email_owners
+from Back_end.app.api.training import reset_digest
 import secrets
 import tempfile
 import unittest
@@ -118,3 +124,82 @@ class Mail(Account):
         self.assertEqual(text.count('내일 자동 삭제'), 1)
         self.assertIn('boss@example.com', text)
         self.assertNotIn('확인할 항목', text)
+
+    def test_email_collision(self):
+        payload = dict(username='first', password='oldpassword1234', email='Test@example.com')
+        self.admin.post('/api/learners', json=payload).raise_for_status()
+        payload.update(username='other', email='test@example.com')
+        self.assertEqual(self.admin.post('/api/learners', json=payload).status_code, 422)
+        self.assertEqual(self.admin.put('/api/me/mail', json=dict(email=payload['email'], mail=[True]*3)).status_code, 422)
+
+    def test_ambiguous_reset_is_not_sent(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+            'WISYNC_DATA_DIR': folder, 'WISYNC_SMTP_HOST': '', 'WISYNC_ADMIN_EMAIL': 'ä@example.com',
+        }):
+            path = Path(folder) / 'training.sqlite'
+            with closing(sqlite3.connect(path)) as db, db:
+                for sql in sorted(MIGRATIONS.glob('00[1-8]_*.sql')):
+                    db.executescript(sql.read_text(encoding='utf-8'))
+                db.execute('PRAGMA user_version=8')
+                db.executemany("INSERT INTO users(username,digest,role,email) VALUES(?,'demo','learner',?)",
+                               [('one', '\tÄ@example.com\u3000'), ('two', 'ä@example.com'),
+                                ('blank1', '\t'), ('blank2', '\u00a0'), ('single', 'single@example.com')])
+                db.execute("INSERT INTO password_resets VALUES('old','one',1e12,NULL)")
+            with TestClient(create_app()) as client:
+                repo = client.app.state.training.repo
+                self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name LIKE 'users_unique_email%'"))
+                self.assertEqual(repo.one("SELECT email FROM users WHERE username='admin'")['email'], '')
+                self.assertIsNotNone(repo.one("SELECT used FROM password_resets WHERE token='old'")['used'])
+                with repo.connect() as db:
+                    self.assertEqual(len(email_owners(db, 'ä@example.com')), 2)
+                    self.assertFalse(email_owners(db, ''))
+                client.post('/api/login', json=dict(username='admin', password=self.admin_password)).raise_for_status()
+                for response in [
+                    client.post('/api/learners', json=dict(username='third', password='newpassword123', email='Ä@example.com')),
+                    client.put('/api/me/mail', json=dict(email='ä@example.com', mail=[True]*3)),
+                ]:
+                    self.assertEqual(response.status_code, 422)
+                    self.assertEqual(response.json()['detail'], '다른 계정이 쓰는 이메일이에요.')
+                def forgot(email):
+                    result = client.post('/api/password/forgot', json=dict(email=email))
+                    self.assertEqual(result.status_code, 200)
+                    return result.json()
+
+                unknown = forgot('nobody@example.com')
+                self.assertEqual(unknown, forgot('ä@example.com'))
+                self.assertFalse(repo.many('SELECT * FROM password_resets WHERE used IS NULL'))
+                self.assertFalse((path.parent / 'outbox.log').exists())
+                self.assertEqual(unknown, forgot('single@example.com'))
+                self.assertEqual(repo.one('SELECT username FROM password_resets WHERE used IS NULL')['username'], 'single')
+
+    def test_reset_marks_other_tokens_used(self):
+        repo = self.admin.app.state.training.repo
+        tokens = [secrets.token_urlsafe(32) for _ in range(2)]
+        for token in tokens:
+            repo.execute("INSERT INTO password_resets VALUES(?,'admin',1e12,NULL)", (reset_digest(token),))
+        self.admin.post('/api/password/reset', json=dict(token=tokens[0], new='changedpassword123')).raise_for_status()
+        self.assertEqual(len(repo.many('SELECT * FROM password_resets WHERE used IS NOT NULL')), 2)
+        self.assertEqual(self.admin.get('/api/password/reset', params=dict(token=tokens[1])).status_code, 410)
+
+    def test_mail_and_password_changes_mark_tokens_used(self):
+        repo = self.admin.app.state.training.repo
+        for token in ('mail', 'password'):
+            repo.execute("INSERT INTO password_resets(token,username,expires) VALUES (?,'admin',1e12)", (token,))
+            if token == 'mail':
+                self.admin.put('/api/me/mail', json=dict(email='new@example.com', mail=[True]*3)).raise_for_status()
+            else:
+                self.admin.post('/api/me/password', json=dict(current=self.admin_password, new='freshpassword123')).raise_for_status()
+            self.assertIsNotNone(repo.one('SELECT used FROM password_resets WHERE token=?', (token,))['used'])
+
+    def test_preferences_keep_token_but_clearing_email_invalidates_it(self):
+        repo = self.admin.app.state.training.repo
+        settings = dict(email='mail@example.com', mail=[True]*3)
+        self.admin.put('/api/me/mail', json=settings).raise_for_status()
+        token = secrets.token_urlsafe(32)
+        repo.execute("INSERT INTO password_resets VALUES(?,'admin',1e12,NULL)", (reset_digest(token),))
+        settings['mail'] = [False]*3
+        self.admin.put('/api/me/mail', json=settings).raise_for_status()
+        self.assertEqual(self.admin.get('/api/password/reset', params=dict(token=token)).status_code, 200)
+        settings['email'] = ''
+        self.admin.put('/api/me/mail', json=settings).raise_for_status()
+        self.assertEqual(self.admin.get('/api/password/reset', params=dict(token=token)).status_code, 410)

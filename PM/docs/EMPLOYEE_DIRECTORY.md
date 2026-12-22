@@ -23,7 +23,7 @@ PostgreSQL에 사원·부서·계정을 두고, 기업마다 다른 인사 시�
 
 ## DB 구조와 데이터 보존
 
-모든 객체는 새 스키마 `wisync`에만 만듭니다. 교육 서버가 SQLite에 별도로 006을 적용합니다.
+모든 객체는 새 스키마 `wisync`에만 만듭니다. 교육 서버가 SQLite에 별도로 `database/migrations/sqlite/`의 사원 연결 007과 보호 008을 적용합니다.
 
 | 테이블 | 용도 |
 | --- | --- |
@@ -93,7 +93,7 @@ WI-sync 통합 작업본의 아래 기능은 New_shingi의 7일 보관·다운�
 
 ## 교육 계정 동기화
 
-서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 006이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
+서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 007이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
 
 두 requirements.txt 의존성을 설치하고 서버와 같은 WISYNC_DATA_DIR 및 해당 사업장 DATABASE_URL로 저장소 루트에서 실행합니다.
 
