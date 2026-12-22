@@ -188,7 +188,9 @@ class DirectoryIntegration(Cluster):
         self.assertFalse(accounts.activate_account(self.db, token, 'Second example password'))
         session = accounts.start_session(self.db, ' SYNTHETIC100 ', 'Synthetic example password')
         self.assertTrue(session)
-        self.assertEqual(accounts.lookup_session(self.db, session)['roles'], ['learner'])
+        looked = accounts.lookup_session(self.db, session)
+        self.assertEqual(list(looked), ['account_id', 'employee_id', 'roles'])
+        self.assertEqual((looked['employee_id'], looked['roles']), (first_id, ['learner']))
         self.db.commit()
         self.assertTrue(accounts.grant_role(self.db, 'synthetic100', 'educator'))
         self.write('0100,002,가상 사원 a,synthetic100\n')
@@ -499,14 +501,40 @@ class KeyRenameUpgrade(Cluster):
         self.assertGreater(added.fetchone()['department_id'], largest)
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):
             db.execute("INSERT INTO wisync.account_roles VALUES (999999, 'learner')")
-        # 로그인 런타임 역할은 새 열 이름으로 허용된 열만 읽는다.
-        with self.assertRaises(psycopg.errors.InsufficientPrivilege), db.transaction():
+        # 로그인 런타임 역할은 새 열 이름으로 허용된 열만 읽는다. 허용 조회는 예외 검사 밖에서 성공해야 한다.
+        with db.transaction():
             db.execute('SET LOCAL ROLE wisync_auth_runtime')
-            rows = db.execute("SELECT a.account_id, a.employee_id, a.login_id, a.status, e.employment_status "
-                              "FROM wisync.user_accounts a JOIN wisync.employees e "
+            rows = db.execute("SELECT a.account_id, a.employee_id, a.login_id, a.password_hash, a.status, "
+                              "e.employment_status FROM wisync.user_accounts a JOIN wisync.employees e "
                               "ON e.employee_id=a.employee_id").fetchall()
             self.assertEqual(len(rows), 2)
-            db.execute('SELECT name FROM wisync.employees')
+            self.assertEqual(db.execute('SELECT current_user AS who').fetchone()['who'], 'wisync_auth_runtime')
+        for denied, error in (('SELECT name FROM wisync.employees', psycopg.errors.InsufficientPrivilege),
+                              ('SELECT department_id FROM wisync.employees', psycopg.errors.InsufficientPrivilege),
+                              ('SELECT id FROM wisync.employees', psycopg.errors.UndefinedColumn)):
+            with self.subTest(denied=denied), self.assertRaises(error), db.transaction():
+                db.execute('SET LOCAL ROLE wisync_auth_runtime')
+                db.execute(denied)
+        self.assertNotEqual(db.execute('SELECT current_user AS who').fetchone()['who'], 'wisync_auth_runtime')
+
+        # 되돌리기 스크립트: 이름과 적용 기록만 되돌리고 행·제약·열 권한은 그대로다. 003 뒤에 넣은 행도 남는다.
+        db.execute((ROOT / 'database/rollback/postgresql_003_down.sql').read_text(encoding='utf-8'))
+        applied = [row['name'] for row in db.execute('SELECT name FROM wisync.schema_migrations ORDER BY name')]
+        self.assertEqual(applied, ['001_employee_directory.sql', '002_directory_exchange.sql'])
+        self.assertEqual(self.columns(db), before[2])
+        self.assertEqual(self.privileges(db), before[3])
+        self.assertEqual(self.constraints(db), before[1])
+        restored = self.snapshot(db)
+        self.assertEqual(restored['departments'][0], before[0]['departments'][0] + 1)
+        self.assertEqual({k: v for k, v in restored.items() if k != 'departments'},
+                         {k: v for k, v in before[0].items() if k != 'departments'})
+        db.execute(self.old_grants())  # 이전 코드의 권한 파일도 다시 적용된다.
+        with tempfile.TemporaryDirectory() as old, patch('database.db.directory.postgres.MIGRATIONS', Path(old)):
+            for file in ('001_employee_directory.sql', '002_directory_exchange.sql'):
+                shutil.copy(ROOT / 'database/migrations/postgresql' / file, Path(old) / file)
+            migrate(db)  # 이전 코드의 migrate가 거절하지 않는다.
+        migrate(db)  # 다시 003을 적용할 수 있다.
+        self.assertIn(('user_accounts', 'account_id'), self.columns(db))
 
 if __name__ == '__main__':
     unittest.main()
