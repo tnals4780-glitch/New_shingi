@@ -1,0 +1,127 @@
+"""게시 직전 승인본 재검증과 토크 단위 검사 (합성 지침서, 모델·영상 도구 없이 실행)."""
+import json
+from copy import deepcopy
+from unittest.mock import patch
+
+import unittest
+
+from tests.integration import test_training
+
+RENDER = 'Back_end.app.training.service.render_video'
+
+
+class PublicationChecks(unittest.TestCase):
+    def setUp(self):
+        # TrainingFlow의 준비 도구(임시 데이터 폴더, 관리자 로그인, fixture, approval 등)만 빌려 씁니다.
+        self.flow = test_training.TrainingFlow()
+        self.addCleanup(self.flow.doCleanups)
+        self.flow.setUp()
+        self.client = self.flow.client
+        self.fixture, self.approval = self.flow.fixture, self.flow.approval
+        self.wait_for_course = self.flow.wait_for_course
+
+    def generate(self, doc, **payload):
+        result = self.client.post(f"/api/manuals/{doc['id']}/generate", json=payload or None)
+        self.assertEqual(result.status_code, 202, result.text)
+        return result.json()['id']
+
+    def publish(self, key):
+        return self.client.post(f'/api/courses/{key}/publish')
+
+    @patch(RENDER, return_value='stub')
+    def test_course_must_have_all_three_contents(self, render):
+        doc = self.approval(self.fixture())
+        single = self.generate(doc, kind='quiz')
+        self.assertEqual(self.wait_for_course(single)['status'], 'review')
+        self.assertEqual(self.publish(single).status_code, 422)
+        render.assert_not_called()
+        with patch(RENDER, side_effect=RuntimeError('stub')):
+            partial = self.generate(doc)
+            course = self.wait_for_course(partial)
+        self.assertEqual(course['body']['items']['video']['status'], 'failed')
+        self.assertEqual(self.publish(partial).status_code, 422)
+        full = self.generate(doc)
+        self.assertEqual(self.wait_for_course(full)['status'], 'review')
+        published = self.publish(full)
+        self.assertEqual(published.status_code, 200, published.text)
+
+    @patch(RENDER, return_value='stub')
+    def test_snapshot_and_source_are_rechecked(self, render):
+        doc = self.approval(self.fixture())
+        key = self.generate(doc)
+        course = self.wait_for_course(key)
+        self.assertTrue(all(item['status'] == 'ready' for item in course['body']['items'].values()))
+        repo = self.client.app.state.training.repo
+        # 원문 근거가 사라지거나 승인 기록이 없으면 저장된 ready 표시가 있어도 게시하지 않습니다.
+        for sql in ("UPDATE manuals SET sections='[]'", 'DELETE FROM approved_snapshots'):
+            repo.execute(sql)
+            self.assertEqual(self.publish(key).status_code, 422)
+        self.assertEqual(repo.one("SELECT status FROM courses WHERE id=?", (key,))['status'], 'review')
+
+    @patch(RENDER, return_value='stub')
+    def test_tampered_content_is_rejected(self, render):
+        doc = self.approval(self.fixture())
+        key = self.generate(doc)
+        original = self.wait_for_course(key)['body']
+        repo = self.client.app.state.training.repo
+        changes = [('scenes', 'detail'), ('cards', 'title'), ('quiz', 'explanation'),
+                   ('quiz', 'prompt'), ('quiz', 'locator'), ('quiz', 'correct'), ('study_steps', 'title')]
+        for field, column in changes:
+            with self.subTest(field=field, column=column):
+                body = deepcopy(original)
+                item = body[field][0]
+                if column == 'correct':
+                    item[column] = (item[column] + 1) % len(item['choices'])
+                else:
+                    item[column] = '승인 이후 합성 변경'
+                repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+                self.assertEqual(self.publish(key).status_code, 422)
+        stale = deepcopy(original)
+        stale['document_version'] = 'other'
+        repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(stale), key))
+        self.assertEqual(self.publish(key).status_code, 422)
+        repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(original), key))
+        self.assertEqual(self.publish(key).status_code, 200)
+
+    def test_generator_with_unapproved_prompt_fails(self):
+        doc = self.approval(self.fixture())
+        generators = self.client.app.state.training.generators
+        version, generate = generators['quiz']
+
+        def wrong_prompt(*args, **kwargs):
+            content, ids, prompt = generate(*args, **kwargs)
+            content['quiz'][0]['prompt'] = '승인본과 무관한 작업을 선택하세요.'
+            return content, ids, prompt
+
+        with patch.dict(generators, quiz=(version, wrong_prompt)):
+            key = self.generate(doc, kind='quiz')
+            item = self.wait_for_course(key)['body']['items']['quiz']
+        self.assertEqual(item['status'], 'failed')
+
+    def test_review_checks_each_torque_unit(self):
+        doc = self.fixture()
+        path = f"/api/manuals/{doc['id']}/review"
+        repo = self.client.app.state.training.repo
+        cases = [('토크 12, 토크 20 N·m', True),          # 앞 값의 단위 없음
+                 ('Torque: 12.5 Nm, Torque: 20', True),   # 뒤 값의 단위 없음
+                 ('토크 12~14 N·m, 토크 20 N·m', False),
+                 ('토크: N/M', False)]              # 기존 단위 표기 정규화 유지
+        for quote, invalid in cases:
+            with self.subTest(quote=quote):
+                sections = [{'locator': 'p1', 'text': quote}, {'locator': 'p2', 'text': '점검'}]
+                repo.execute('UPDATE manuals SET sections=? WHERE id=?', (json.dumps(sections), doc['id']))
+                steps = [{'title': title, 'detail': title, 'ordered': True,
+                          'locator': section['locator'], 'quote': section['text']}
+                         for title, section in zip(['체결', '점검'], sections)]
+                body = {'steps': steps, 'revision': doc['revision'], 'approve': True}
+                result = self.client.put(path, json=body)
+                if invalid:
+                    self.assertEqual(result.status_code, 422, result.text)
+                    body['approve'] = False
+                    result = self.client.put(path, json=body)
+                self.assertEqual(result.status_code, 200, result.text)
+                doc = result.json()
+                self.assertEqual(doc['status'], 'needs_review' if invalid else 'approved')
+                if invalid:
+                    self.assertIn('단위', doc['outline'][0]['issues'][0])
+                    self.assertEqual(doc['outline'][0]['locator'], 'p1')
