@@ -11,7 +11,8 @@ from starlette.background import BackgroundTask
 FRONT = Path(__file__).resolve().parents[3] / 'Front_end'
 FILES = ('components/prototype-ui.js', 'pages/prototype/screens/pkg.js',
          'pages/prototype/router.js', 'styles/prototype.css',
-         'styles/prototype-theme-ibm.css', 'styles/prototype-theme-ibm-dark.css')
+         'styles/prototype-theme-ibm.css', 'styles/prototype-theme-ibm-dark.css',
+         'styles/wi-sync-logo-navy.png', 'styles/wi-sync-logo-white.png', 'styles/wi-sync-favicon.png')
 
 
 def package(course, video, revision_date, review_csv):
@@ -32,6 +33,7 @@ def package(course, video, revision_date, review_csv):
                 archive.write(FRONT / name, Path(name).name)
             archive.writestr('index.html', """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>WI-Sync 교육</title>
+<link rel="icon" type="image/png" href="wi-sync-favicon.png">
 <link rel="stylesheet" href="prototype.css"><link rel="stylesheet" href="prototype-theme-ibm.css">
 <link rel="stylesheet" href="prototype-theme-ibm-dark.css"><div id="app"></div>
 <script src="course.js"></script><script src="prototype-ui.js"></script>

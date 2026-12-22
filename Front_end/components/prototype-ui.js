@@ -36,13 +36,16 @@ document.addEventListener('click', (e) => {
   document.querySelectorAll('[data-theme-toggle]').forEach((x) => { x.outerHTML = themeToggle(x.classList.contains('float') ? 'float' : '') })
 })
 
+// 회사 로고. 밝은 화면은 남색 글자, 다크 모드는 흰 글자 (그림은 styles/prototype.css에서 고른다)
+const BRAND_LOGO = '<span class="brand-logo" role="img" aria-label="WI-Sync"></span>'
+
 // 로그인 후 머리글
 function header() {
   const c = Store.company || { name: '' }
   const on = (p) => (location.hash.startsWith('#' + p) ? 'active' : '')
   return `
     <header class="topbar">
-      <a href="#/home" class="logo">WI-Sync</a>
+      <a href="#/home" class="logo">${BRAND_LOGO}</a>
       ${c.name ? `<span class="role">${esc(c.name)}</span>` : ''}
       <nav class="menu"><a href="#/home" class="${on('/home') || on('/upload') || on('/review') || on('/preview') || on('/download') || on('/edit')}">변환 작업</a>
         <a href="#/results" class="${on('/results')}">학습 결과</a></nav>
