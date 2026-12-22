@@ -139,10 +139,11 @@ def verify_for_publication(body, steps, revision, version):
 
 
 class Training:
-    def __init__(self, repo, files, model, renderer, executor, generators, *, windows_voice=False, vision=None,
+    def __init__(self, repo, files, model, renderer, executor, generators, *, notifications, windows_voice=False, vision=None,
                  encoding=None):
         self.repo, self.files, self.model = repo, files, model
         self.renderer, self.executor = renderer, executor
+        self.notifications = notifications
         self.generators = generators
         self.windows_voice = windows_voice
         self.vision = vision

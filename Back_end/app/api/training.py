@@ -29,7 +29,7 @@ from Back_end.schemas.training import (Account, Answers, Forgot, Generate, Login
                                       PasswordCheck, PasswordReset, Review)
 from Back_end.app.messaging import mail
 import hashlib
-from threading import Thread
+import logging
 from Back_end.app.agents.video.resources import LIBRARY
 from Back_end.app.routers.media import list_media, media_file
 
@@ -244,9 +244,15 @@ def valid_new_password(password):
         raise InputError('새 비밀번호는 영문과 숫자를 섞어 12자 이상이어야 해요.')
 
 
-def later(fn, *args):
+def later(training, fn, *args):
     # 메일은 느릴 수 있어 화면 응답을 기다리게 하지 않는다.
-    Thread(target=fn, args=args, daemon=True).start()
+    def run():
+        try:
+            fn(*args)
+        except Exception:
+            logging.getLogger(__name__).exception('메일 알림 처리 실패')
+
+    training.notifications.submit(run)
 
 
 def outbox(training):
@@ -304,7 +310,7 @@ def forgot(payload: Forgot, request: Request, training=Depends(service)):
                        (reset_digest(token), user['username'], time.time() + RESET_TTL))
     if user:
         link = f'{origin(request)}/assets/pages/prototype/index.html?reset={token}#/pwreset'
-        later(mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
+        later(training, mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
               f'{user["username"]} 계정의 비밀번호를 새로 정하려면 30분 안에 아래 링크를 여세요. 링크는 한 번만 쓸 수 있어요.\n\n{link}\n\n'
               '요청하지 않았다면 이 메일은 무시해 주세요.')
     return {'ok': True, 'minutes': RESET_TTL // 60}
@@ -460,7 +466,7 @@ def upload(response: Response, process: str = Form(max_length=100), version: str
                               vision=training.vision, **details)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
-    later(training.notify_review, key)
+    later(training, training.notify_review, key)
     return public_manual(require_manual(training, key, user), training)
 
 

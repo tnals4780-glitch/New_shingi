@@ -87,8 +87,9 @@ def create_app():
         generators = {kind: resolve(kind, os.getenv(f'WISYNC_{kind.upper()}_GENERATOR', 'default'))
                       for kind in GENERATORS}
         pool = ThreadPoolExecutor(max_workers=1)
+        notifications = ThreadPoolExecutor(max_workers=2, thread_name_prefix="notifications")
         app.state.training = Training(repo, assets, model, renderer, pool, generators,
-                                      windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
+                                      notifications=notifications, windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
                                       encoding=encoding)
         app.state.sessions = SessionBook()
         app.state.training.drain_cleanup()
@@ -99,6 +100,7 @@ def create_app():
         finally:
             cleaner.cancel()
             app.state.training.closing = True
+            notifications.shutdown(wait=True)
             pool.shutdown(wait=True, cancel_futures=False)
 
     app = FastAPI(title='WI-Sync', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

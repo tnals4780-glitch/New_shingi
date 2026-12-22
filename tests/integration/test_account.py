@@ -81,7 +81,7 @@ class Mail(Account):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.dict(os.environ, WISYNC_SMTP_HOST=''))
-        self.enterContext(patch('Back_end.app.api.training.later', lambda fn, *args: fn(*args)))
+        self.enterContext(patch('Back_end.app.api.training.later', lambda training, fn, *args: fn(*args)))
 
     def outbox(self):
         path = os.path.join(self.directory.name, 'outbox.log')
