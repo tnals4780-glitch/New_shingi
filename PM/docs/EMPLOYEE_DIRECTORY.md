@@ -4,7 +4,7 @@ PostgreSQL에 사원·부서·계정을 두고, 기업마다 다른 인사 시�
 
 ## 현재 범위와 제한
 
-- **CLI로만 동작합니다.** 교육 화면 로그인은 아직 SQLite `users` 테이블을 씁니다. 사원 계정으로 교육 화면에 로그인하려면 교육 저장소를 PostgreSQL로 옮기는 별도 작업이 필요합니다(아래 "보류한 항목").
+- 교육 화면은 SQLite로 인증합니다. 발급 계정은 아래 동기화 CLI로 연결합니다.
 - 인사 원본이 사번·이름·부서 배치를 관리합니다. 반입 파일은 계정 발급, 권한 변경, 퇴사 처리를 하지 않습니다.
 - 합성 데이터로만 검증했습니다. 실제 고객 인사 시스템, 사내 로그인·폴더 권한(ACL)은 시험하지 않았습니다.
 
@@ -23,7 +23,7 @@ PostgreSQL에 사원·부서·계정을 두고, 기업마다 다른 인사 시�
 
 ## DB 구조와 데이터 보존
 
-모든 객체는 새 스키마 `wisync`에만 만듭니다. 기존 SQLite 교육 DB(`training.sqlite`)와 그 마이그레이션(`database/migrations/*.sql`)은 바뀌지 않습니다.
+모든 객체는 새 스키마 `wisync`에만 만듭니다. 교육 서버가 SQLite에 별도로 006을 적용합니다.
 
 | 테이블 | 용도 |
 | --- | --- |
@@ -90,3 +90,20 @@ WI-sync 통합 작업본의 아래 기능은 New_shingi의 7일 보관·다운�
 - 영상 파일 중복 제거 저장(`media_assets`, `video_renders`)과 SQLite → PostgreSQL 이관 스크립트
 
 이 기능을 옮기려면 PostgreSQL 스키마에 `revision_date`, `kept_from`·`downloaded`·`extended`·`warned`, 사용자 `email`·`mail_prefs`, `password_resets`를 더하고 계정 API를 다시 설계해야 합니다.
+
+## 교육 계정 동기화
+
+서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 006이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 006 DB를 열면 차단이 적용되지 않습니다.
+
+두 requirements.txt 의존성을 설치하고 서버와 같은 WISYNC_DATA_DIR 및 해당 사업장 DATABASE_URL로 저장소 루트에서 실행합니다.
+
+```powershell
+python -m database.db.directory.sync_training sync
+python -m database.db.directory.sync_training init-password
+```
+
+sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉시 실행하세요. 자동 일정은 포함되지 않습니다. 다음 성공한 동기화까지 기존 접근과 권한이 유지됩니다. init-password는 운영자가 본인 확인 후 신뢰할 수 있는 터미널에서 활성 사원의 사번과 최초 교육 암호를 입력할 때만 실행합니다. PG 암호와 별도로 문자와 숫자를 포함한 12~180자를 설정합니다.
+
+교육 아이디는 PG login_id 대신 앞자리 0을 포함한 사번입니다. 발급 계정만 조회하고 PG 계정 ID로 연결합니다. 영문·숫자·점·밑줄·하이픈 2~40자 외 사번, admin, 대소문자를 무시한 기존 사용자 충돌은 제외합니다. 연결된 ID의 사번 변경은 기존 연결을 차단합니다. 이름이나 이메일로 병합하지 않습니다. 동일한 디렉터리와 고정된 사번을 사용하고 DB 교체 시 ID 재사용 여부를 검토하세요. 조회 실패 시 변경은 취소됩니다. 충돌 시 나머지는 반영하고 제외 건수와 비정상 종료 코드로 알립니다.
+
+재직 중인 active 계정에 admin > educator > learner 순으로 한 역할만 적용합니다. 미활성·무권한·퇴사·원본 누락은 차단하며 기존 세션도 다음 요청부터 거부합니다. 교육용 scrypt 암호는 최초 한 번 설정하며 내 정보에 이메일을 등록하면 메일 재설정을 사용할 수 있습니다. 재동기화는 암호·메일 설정·학습 기록을 유지합니다.
