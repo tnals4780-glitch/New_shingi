@@ -7,6 +7,7 @@ from uuid import uuid4
 from Back_end.app.documents.extract import InputError
 from Back_end.app.documents.analysis_files import load_approved_analysis
 from database.db.training import dump
+from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
 from Back_end.app.agents.quiz import question_text
@@ -94,12 +95,14 @@ def verify_for_publication(body, steps, revision, version):
 
 
 class Training:
-    def __init__(self, repo, files, model, renderer, executor, generators, *, windows_voice=False, vision=None):
+    def __init__(self, repo, files, model, renderer, executor, generators, *, windows_voice=False, vision=None,
+                 encoding=None):
         self.repo, self.files, self.model = repo, files, model
         self.renderer, self.executor = renderer, executor
         self.generators = generators
         self.windows_voice = windows_voice
         self.vision = vision
+        self.encoding = encoding or codec.DEFAULT
 
     def delete_manual(self, manual_id):
         """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
@@ -186,7 +189,8 @@ class Training:
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
                     voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
-                                         media=selected, windows_voice=self.windows_voice or bool(selected))
+                                         media=selected, windows_voice=self.windows_voice or bool(selected),
+                                         encoding=self.encoding)
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
                 body['items'][kind] = {**body['items'][kind], 'status': 'ready', 'generator': version,

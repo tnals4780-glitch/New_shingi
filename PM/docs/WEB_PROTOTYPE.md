@@ -52,6 +52,13 @@ DB를 처음 만들 때 설정되며 이미 생성된 계정의 암호는 위 �
 | 웹 테마 | `Front_end/styles/prototype-theme-ibm.css`·`prototype-theme-ibm-dark.css`의 CSS 변수와 `Front_end/pages/prototype/theme-init.js`·`Front_end/components/prototype-ui.js`의 선택 처리 |
 | 페이지 배치 | `Front_end/pages/prototype/screens/`의 화면별 마크업과 `Front_end/styles/prototype.css`의 배치 규칙 (예전 `pages/dashboard/`는 지웠습니다) |
 | 영상 카드 테마 | `Back_end/app/agents/video/theme.py`에 팔레트 등록 후 `WISYNC_VIDEO_THEME=blueprint` 등으로 선택 |
+| 영상 인코딩 | `Back_end/app/agents/video/encoding.py`. `WISYNC_VIDEO_PROFILE`(`legacy`·`veryfast-18`·`veryfast-23`·`medium-18`)과 `WISYNC_VIDEO_TIMING`(`shortest`·`fixed`)으로 선택. 비워 두면 기존과 같은 `legacy`·`shortest` |
+
+영상 인코딩 기본값은 기존 명령(`-preset ultrafast`, `-shortest`) 그대로입니다. WI-sync 합성 장면 측정
+(960×540, 12fps, 2장면, 3회 중앙값)에서 `veryfast-18`은 파일이 189,583 → 122,088바이트(35.6%)
+작아지고 처리 시간이 25.4%, 최대 메모리가 64.4 → 105.9MiB 늘었습니다. `fixed`는 음성 길이에 0.6초
+여백을 더해 구간 길이를 정합니다. 목록에 없는 값이면 서버가 시작되지 않습니다. 설정은 새로 만드는 영상에만
+적용되고 기존 영상은 다시 인코딩하지 않습니다.
 
 생성기는 `generate(steps, model, requested=None)`을 구현해 출력 데이터, 참조 단계 번호,
 프롬프트 버전을 돌려줍니다. API에서 사용하는 콘텐츠 계약은 `Back_end/schemas/training.py`에
