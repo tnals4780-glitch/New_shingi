@@ -86,11 +86,11 @@ const PKG_LEARNERS = lesson || LIVE ? [] : [{ no: '2024001', name: '홍길동' }
 let pkgLearner = PKG_LEARNERS[0] || null
 
 function pkgHeader(where) {
-  if (LIVE) return `<header class="topbar"><a class="logo" href="#/pkg">강좌 목록</a><span>${where}</span>
+  if (LIVE) return `<header class="topbar"><a class="logo" href="#/pkg">${BRAND_LOGO}<span class="course-name">강좌 목록</span></a><span>${where}</span>
     <div class="spacer"></div>${esc(Store.company.manager)} 님 ${themeToggle()}</header>`
   return `
     <header class="topbar">
-      <a href="#/pkg" class="logo">${lesson ? esc(lesson.title) : "판넬 조립 교육"}</a>
+      <a href="#/pkg" class="logo">${BRAND_LOGO}<span class="course-name">${lesson ? esc(lesson.title) : "판넬 조립 교육"}</span></a>
       <span class="where">${where}</span>
       <div class="spacer"></div>
       <span class="me">오프라인 · 이 기기에 저장</span>
