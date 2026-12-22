@@ -312,6 +312,8 @@ class TrainingFlow(unittest.TestCase):
             self.assertEqual(archive.read('lesson.mp4'), video.read_bytes())
             self.assertIn('course.js', archive.namelist())
             self.assertNotIn('source.pdf', archive.namelist())
+            for name in ('wi-sync-logo-navy.png', 'wi-sync-logo-white.png', 'wi-sync-favicon.png'):
+                self.assertIn(name, archive.namelist())
         public_course = worker.get(f'/api/courses/{key}').json()
         self.assertNotIn('order',public_course['body'])
         self.assertNotIn('correct',public_course['body']['quiz'][0])

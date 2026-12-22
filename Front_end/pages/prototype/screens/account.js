@@ -8,6 +8,7 @@ Pages['/pwfind'] = {
       <main class="login">
         ${themeToggle('float')}
         <form class="login-box" id="form" novalidate>
+          ${BRAND_LOGO}
           <div class="login-title">비밀번호 찾기</div>
           <div class="sub center">계정에 등록한 이메일로 비밀번호를 새로 만드는 링크를 보내 드려요.</div>
           <label>등록한 이메일<input id="email" type="email" placeholder="name@example.com" autocomplete="email" value="${esc(sent)}" /></label>
@@ -219,6 +220,7 @@ Pages['/pwreset'] = {
       <main class="login">
         ${themeToggle('float')}
         <form class="login-box" id="form" novalidate>
+          ${BRAND_LOGO}
           <div class="login-title">비밀번호 재설정</div>
           <div class="sub center">${who}의 새 비밀번호를 정해 주세요.</div>
           ${body}
