@@ -44,12 +44,12 @@ class SessionBook:
         self.lock = Lock()
         self.dummy_digest = password_digest(secrets.token_hex(24))
 
-    def start(self, username, role):
+    def start(self, username, version):
         with self.lock:
             now = time.monotonic()
             self.tokens = {key: value for key, value in self.tokens.items() if value[2] > now}
             key = secrets.token_urlsafe(32)
-            self.tokens[key] = (username, role, now + TTL)
+            self.tokens[key] = (username, version, now + TTL)
             return key
 
     def identify(self, token):
@@ -84,7 +84,11 @@ def identity(request: Request):
     user = request.app.state.sessions.identify(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(401, '로그인해 주세요.')
-    return user
+    current = request.app.state.training.repo.one(
+        'SELECT role FROM users WHERE username=? AND session_version=? AND enabled=1', user)
+    if not current:
+        raise HTTPException(401, '다시 로그인해 주세요.')
+    return user[0], current['role']
 
 
 def admin(user=Depends(identity)):
@@ -137,10 +141,10 @@ def login(payload: Login, request: Request, response: Response, training=Depends
     sessions.check_rate(request.client.host if request.client else 'local')
     user = training.repo.one('SELECT * FROM users WHERE username=?', (payload.username,))
     valid = password_matches(payload.password, user['digest'] if user else sessions.dummy_digest)
-    if not user or not valid:
+    if not user or not user['enabled'] or not valid:
         raise HTTPException(401, '계정 또는 암호를 확인해 주세요.')
     sessions.close(request.cookies.get(COOKIE))
-    token = sessions.start(user['username'], user['role'])
+    token = sessions.start(user['username'], user['session_version'])
     response.set_cookie(COOKIE, token, httponly=True, samesite='strict', max_age=TTL,
                         secure=os.getenv('WISYNC_SECURE_COOKIE') == '1')
     return {'username': user['username'], 'role': user['role']}
@@ -211,7 +215,7 @@ def reset_digest(token):
 def forgot(payload: Forgot, request: Request, training=Depends(service)):
     """재설정 링크(30분, 한 번만)를 메일로 보낸다. 가입 여부를 드러내지 않게 늘 같은 답을 준다."""
     request.app.state.sessions.check_rate(request.client.host if request.client else 'local')
-    user = training.repo.one('SELECT username, email FROM users WHERE email=?', (payload.email.lower(),)) if payload.email else None
+    user = training.repo.one('SELECT username, email FROM users WHERE enabled=1 AND email=?', (payload.email.lower(),)) if payload.email else None
     if user:
         token = secrets.token_urlsafe(32)
         with training.repo.connect(write=True) as db:
