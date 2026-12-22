@@ -110,6 +110,7 @@ class Records(unittest.TestCase):
         repo = self.training.repo
         repo.execute("UPDATE users SET email=username || '@example.com'")
         # Read only after all recipients have been processed and the file closed.
+        self.enterContext(patch.object(self.training.delivery, 'submit', api.mail.send))
         with patch.dict('os.environ', WISYNC_SMTP_HOST=''), patch.object(api, 'later', lambda training, fn, *args: fn(*args)):
             self.upload(text='1. Prepare fixture; Torque: 10\n2. Record result')
         box = Path(self.flow.directory.name) / 'outbox.log'
@@ -117,6 +118,50 @@ class Records(unittest.TestCase):
         text = box.read_text(encoding='utf-8')
         self.assertIn('admin@example.com', text)
         self.assertNotIn('second@example.com', text)
+
+    def test_upload_delivers_review_mail_in_background(self):
+        self.training.repo.execute("UPDATE users SET email='admin@example.com' WHERE username='admin'")
+        delivered = threading.Event()
+        workers = []
+        send = api.mail.send
+
+        def record(*args):
+            workers.append(threading.current_thread())
+            send(*args)
+            delivered.set()
+
+        with patch.dict('os.environ', WISYNC_SMTP_HOST=''), patch.object(api.mail, 'send', record):
+            self.upload(text='1. Prepare fixture; Torque: 10\n2. Record result')
+            self.assertTrue(delivered.wait(10), '10초 안에 업로드 알림 발송이 완료되지 않았습니다')
+        box = Path(self.flow.directory.name) / 'outbox.log'
+        self.assertEqual(workers, [self.training.delivery.worker])
+        self.assertIn('admin@example.com', box.read_text(encoding='utf-8'))
+
+    def test_upload_survives_notification_shutdown(self):
+        self.training.notifications.shutdown()
+        with self.assertLogs(api.__name__, level='WARNING') as logs:
+            self.upload()
+        self.assertIn('알림 작업 등록 실패', ' '.join(logs.output))
+
+    def test_shutdown_limits_mail_wait(self):
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+        def blocked(*args):
+            started.set()
+            release.wait(10)
+            finished.set()
+
+        with patch.object(api.mail, 'send', blocked), patch.dict('os.environ', WISYNC_MAIL_SHUTDOWN_SECONDS='0.05'):
+            try:
+                self.training.delivery.submit(self.training.files.parent, 'admin@example.com', 'test', 'test')
+                self.assertTrue(started.wait(5), '메일 작업이 시작되지 않았습니다')
+                with self.assertLogs(api.mail.__name__, level='WARNING') as logs:
+                    self.flow.doCleanups()
+                self.assertIn('0.05초 초과', ' '.join(logs.output))
+                self.assertFalse(finished.is_set(), '종료가 메일 전송 완료까지 대기했습니다')
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(5), '메일 작업이 종료되지 않았습니다')
 
     # ---- 변환 줄 ----
     def wait(self, key, statuses):
@@ -128,6 +173,7 @@ class Records(unittest.TestCase):
         self.addCleanup(gate.set)
 
         def slow(*args):
+            # Keep the gate closed beyond the 60s status deadline plus intervening API checks.
             if not gate.wait(90):
                 timed_out.set()
             return original(*args)

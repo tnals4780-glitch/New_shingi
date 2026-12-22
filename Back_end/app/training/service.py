@@ -144,6 +144,7 @@ class Training:
         self.repo, self.files, self.model = repo, files, model
         self.renderer, self.executor = renderer, executor
         self.notifications = notifications
+        self.delivery = mail.DeliveryQueue()
         self.generators = generators
         self.windows_voice = windows_voice
         self.vision = vision
@@ -175,7 +176,7 @@ class Training:
         if issues:
             mail.notify_admins(self.repo, self.files.parent, 'review', f'[WI-Sync] 확인할 항목 {issues}개: {document["process"]}',
                                f'"{document["process"]} · {document["version"]}" 변환이 끝났어요. 확인할 항목 {issues}개가 있어요. '
-                               'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'])
+                               'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'], deliver=self.delivery.submit)
 
     def drain_cleanup(self):
         try:
@@ -334,7 +335,7 @@ class Training:
                           (state, time.time(), key))
         if state == 'review':
             mail.notify_admins(self.repo, self.files.parent, 'ready', f'[WI-Sync] 교육 자료를 다 만들었어요: {manual["process"]}',
-                               f'"{manual["process"]} · {manual["version"]}"의 영상·미니게임·퀴즈를 만들었어요. 미리보기에서 확인하고 게시해 주세요.', manual['owner'])
+                               f'"{manual["process"]} · {manual["version"]}"의 영상·미니게임·퀴즈를 만들었어요. 미리보기에서 확인하고 게시해 주세요.', manual['owner'], deliver=self.delivery.submit)
 
     def request_publication(self, manual, requester):
         with self.repo.connect(write=True) as db:
