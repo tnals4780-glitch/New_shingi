@@ -1,6 +1,7 @@
 import json
 import logging
 import sqlite3
+import time
 from contextlib import contextmanager
 
 from pathlib import Path
@@ -10,6 +11,11 @@ MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
 
 def dump(value):
     return json.dumps(value, ensure_ascii=False)
+
+
+def invalidate_resets(db, username):
+    db.execute('UPDATE password_resets SET used=? WHERE username=? AND used IS NULL',
+               (time.time(), username))
 
 
 def email_owners(db, email):

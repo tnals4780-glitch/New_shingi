@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from Back_end.app.api.auth import password_digest
+from database.db.training import invalidate_resets
 
 
 ROSTER = """
@@ -60,7 +61,7 @@ def initialize(db, name, password, *, reset=False):
                          WHERE username=? AND directory_account_id IS NOT NULL
                          AND enabled=1 AND (digest='!' OR ?)""", (password_digest(password), name, reset)).rowcount:
         raise SystemExit('활성 사원과 최초 설정 여부를 확인하세요.')
-    db.execute('DELETE FROM password_resets WHERE username=?', (name,))
+    invalidate_resets(db, name)
 
 
 def main():

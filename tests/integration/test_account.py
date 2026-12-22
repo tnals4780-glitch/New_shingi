@@ -133,3 +133,13 @@ class Mail(Account):
         with patch('Back_end.app.api.training.email_owners', return_value=owners), patch('Back_end.app.api.training.later') as send:
             self.admin.post('/api/password/forgot', json={'email': 'same@example.com'}).raise_for_status()
             send.assert_not_called()
+
+    def test_mail_and_password_changes_mark_tokens_used(self):
+        repo = self.admin.app.state.training.repo
+        for token in ('mail', 'password'):
+            repo.execute("INSERT INTO password_resets(token,username,expires) VALUES (?,'admin',1e12)", (token,))
+            if token == 'mail':
+                self.admin.put('/api/me/mail', json=dict(email='new@example.com', mail=[True]*3)).raise_for_status()
+            else:
+                self.admin.post('/api/me/password', json=dict(current=self.admin_password, new='freshpassword123')).raise_for_status()
+            self.assertIsNotNone(repo.one('SELECT used FROM password_resets WHERE token=?', (token,))['used'])

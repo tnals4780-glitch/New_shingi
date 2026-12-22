@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
-from database.db.training import dump, email_owners
+from database.db.training import dump, email_owners, invalidate_resets
 from Back_end.app.training.package import package
 from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, begin as queue_manual, upload as register_manual
@@ -197,7 +197,7 @@ def login(payload: Login, request: Request, response: Response, training=Depends
                 (password_digest(payload.new_password), payload.username, user['digest'], user['session_version']))
             if not changed.rowcount:
                 raise HTTPException(401, '다시 로그인해 주세요.')
-            db.execute('DELETE FROM password_resets WHERE username=?', (payload.username,))
+            invalidate_resets(db, payload.username)
         user['session_version'] += 1
     sessions.close(request.cookies.get(COOKIE))
     token = sessions.start(user['username'], user['session_version'])
@@ -256,6 +256,9 @@ def mail_settings(payload: MailSettings, user=Depends(identity), training=Depend
     with training.repo.connect(write=True) as db:
         if any(row['username'] != user[0] for row in email_owners(db, payload.email)):
             raise InputError('다른 계정이 쓰는 이메일이에요.')
+        previous = db.execute('SELECT email FROM users WHERE username=?', (user[0],)).fetchone()
+        if previous and previous['email'] != payload.email.lower():
+            invalidate_resets(db, user[0])
         db.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
                    (payload.email.lower(), ''.join('1' if on else '0' for on in payload.mail), user[0]))
     return me(user, training)
@@ -309,7 +312,7 @@ def reset_password(payload: PasswordReset, request: Request, training=Depends(se
     valid_new_password(payload.new)
     with training.repo.connect(write=True) as db:
         row = live_reset(db, payload.token)
-        db.execute('UPDATE password_resets SET used=? WHERE token=?', (time.time(), reset_digest(payload.token)))
+        invalidate_resets(db, row['username'])
         db.execute('UPDATE users SET digest=?, session_version=session_version+1 WHERE username=? AND enabled=1', (password_digest(payload.new), row['username']))
     request.app.state.sessions.close_user(row['username'])
     request.app.state.sessions.forgive(client_ip(request))  # 메일 링크로 본인을 확인했으니 바로 로그인할 수 있게
@@ -320,9 +323,13 @@ def reset_password(payload: PasswordReset, request: Request, training=Depends(se
 def change_password(payload: PasswordChange, request: Request, user=Depends(identity), training=Depends(service)):
     old = check_password(training, user[0], payload.current)
     valid_new_password(payload.new)
-    if not training.repo.execute('UPDATE users SET digest=? WHERE username=? AND enabled=1 AND digest=?',
-                                 (password_digest(payload.new), user[0], old)):
-        raise HTTPException(401, '다시 로그인해 주세요.')
+    digest = password_digest(payload.new)
+    with training.repo.connect(write=True) as db:
+        changed = db.execute('UPDATE users SET digest=? WHERE username=? AND enabled=1 AND digest=?',
+                             (digest, user[0], old))
+        if not changed.rowcount:
+            raise HTTPException(401, '다시 로그인해 주세요.')
+        invalidate_resets(db, user[0])
     request.app.state.sessions.close_user(user[0], keep=request.cookies.get(COOKIE))
     return {'ok': True}
 
