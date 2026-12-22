@@ -82,7 +82,7 @@ DB를 처음 만들 때 설정되며 이미 생성된 계정의 암호는 위 �
 
 ## DB 변경과 복구
 
-`database/db/training.py`가 시작 시 `database/migrations/`의 번호순 SQL을 적용합니다.
+`database/db/training.py`가 시작 시 `database/migrations/sqlite/`의 번호순 SQL을 적용합니다.
 마이그레이션과 SQLite `user_version` 갱신은 같은 트랜잭션에서 진행합니다.
 기존 DB에서 현재 승인 상태인 문서는 승인 스냅샷으로 이관합니다. 과거 강좌 데이터와
 학습 이력은 기존 연결을 유지합니다. 예전 강좌 형식은 콘텐츠 3종을 다시 생성해 새 초안으로

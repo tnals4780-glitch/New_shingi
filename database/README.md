@@ -6,7 +6,7 @@
 | --- | --- |
 | `db/` | DB 연결, 트랜잭션, 조회·저장 (`training.py`) |
 | `db/directory/` | PostgreSQL 사원·부서·계정, 기업별 사원 CSV·JSON 반입 (CLI) |
-| `migrations/` | SQLite 교육 DB 변경 이력 (`001`~`008`) |
+| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`008`) |
 | `migrations/postgresql/` | PostgreSQL 사원 디렉터리 변경 이력과 권한 SQL |
 | `requirements.txt` | PostgreSQL 연결(`psycopg`)과 비밀번호 해시(`argon2-cffi`) |
 
@@ -14,9 +14,64 @@
 
 DB 구조를 바꿀 때는 기존 데이터 보존과 복구 방법을 확인합니다.
 
+## 파일 구조
+
+~~~text
+database/
+├─ README.md, requirements.txt
+├─ db/
+│  ├─ training.py (SQLite Repository)
+│  └─ directory/
+│     ├─ postgres.py, cli.py
+│     ├─ accounts.py, roster.py, exchange.py
+│     └─ sync_training.py (사원 계정 → 교육 계정)
+└─ migrations/
+   ├─ sqlite/ (교육 서버가 번호순 적용)
+   └─ postgresql/
+      ├─ 001_employee_directory.sql, 002_directory_exchange.sql
+      └─ grants/directory.sql, grants/exchange.sql
+~~~
+
+### 부모 → 자식 FK 관계
+
+여러 부모를 둔 표는 반복 표시했습니다.
+
+~~~text
+SQLite 교육 8표
+users
+├─ results
+├─ password_resets (사용자 삭제 시 CASCADE)
+└─ publication_requests (requester)
+manuals
+├─ courses
+│  ├─ results
+│  └─ publication_requests (course)
+├─ approved_snapshots
+│  └─ publication_requests (manual, revision)
+├─ publication_requests (manual)
+└─ review_log
+
+PostgreSQL wisync 업무 11표 + 이력 1표
+departments
+└─ employees
+   ├─ user_accounts
+   │  ├─ account_roles
+   │  ├─ account_activation_tokens
+   │  └─ account_sessions
+   └─ exchange_identity
+roles → account_roles
+exchange_installation
+├─ exchange_identity
+└─ exchange_receipt
+employee_import_batches → exchange_receipt
+schema_migrations (독립)
+~~~
+
+user_accounts.id와 users.directory_account_id는 서로 다른 DB의 논리적 연결입니다. PostgreSQL bigint와 SQLite INTEGER의 정수 범위는 호환됩니다. SQLite 008의 protect_directory_user는 연결된 사용자의 DELETE를 차단합니다. PostgreSQL 업무 SQL에는 별도 사용자 정의 트리거가 없습니다.
+
 ## 교육 계정 동기화
 
-서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 006이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
+서버와 동기화 작업을 멈추고 WISYNC_DATA_DIR 전체(training.sqlite, WAL, 미디어 포함)를 보호된 별도 경로에 백업합니다. 교육 서버 첫 기동 시 007이 users에 고유 directory_account_id, enabled, session_version을 추가합니다. 기존 행은 각각 NULL, 1, 0으로 보존됩니다. 복구할 때는 두 작업을 중지하고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도 대조하세요. 이전 코드로 새 DB를 열면 차단이 적용되지 않습니다.
 
 두 requirements.txt 의존성을 설치하고 서버와 같은 WISYNC_DATA_DIR 및 해당 사업장 DATABASE_URL로 저장소 루트에서 실행합니다.
 
