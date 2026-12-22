@@ -6,13 +6,13 @@ import secrets
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pymupdf as fitz
 from fastapi.testclient import TestClient
+from tests.integration.waiting import wait_for_course
 from PIL import Image
 
 from Back_end.app.documents.extract import InputError, demo_outline
@@ -21,6 +21,16 @@ from Back_end.app.agents.vision import VisualFinding
 from Back_end.app.documents.analyze import Candidates
 from Back_end.app.documents.manuals import dashboard_step
 from Back_end.app.main import create_app
+
+
+def fake_render(voice='stub'):
+    """render_video 대신 쓰는 가짜. 게시 검증이 확인하는 <강좌ID>/lesson.mp4 자리만 만든다."""
+    def render(files, course, *args, **kwargs):
+        folder = files / course
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'lesson.mp4').write_bytes(b'stub')
+        return voice
+    return render
 
 
 class TrainingFlow(unittest.TestCase):
@@ -85,7 +95,7 @@ class TrainingFlow(unittest.TestCase):
         doc['outline'][0]['title'] = '검수한 색종이 준비'
         approved = self.approval(doc)
         saved = self.client.get(url + '/analysis.json').json()
-        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+        with patch('Back_end.app.training.service.render_video', side_effect=fake_render('recorded')):
             queued = self.client.post(url + '/generate')
             self.assertEqual(queued.status_code, 202, queued.text)
             course = self.wait_for_course(queued.json()['id'])
@@ -271,11 +281,7 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/manuals/{did}/generate').status_code,422)
         self.approval(doc)
         key = self.client.post(f'/api/manuals/{did}/generate').json()['id']
-        for _ in range(140):
-            course = self.client.get(f'/api/courses/{key}').json()
-            if course['status'] != 'generating':
-                break
-            time.sleep(.25)
+        course = self.wait_for_course(key)
         self.assertEqual(course['status'], 'review', course)
         video = Path(self.directory.name)/'media'/key/'lesson.mp4'
         raw = subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type',
@@ -302,6 +308,8 @@ class TrainingFlow(unittest.TestCase):
             self.assertEqual(archive.read('lesson.mp4'), video.read_bytes())
             self.assertIn('course.js', archive.namelist())
             self.assertNotIn('source.pdf', archive.namelist())
+            for name in ('wi-sync-logo-navy.png', 'wi-sync-logo-white.png', 'wi-sync-favicon.png'):
+                self.assertIn(name, archive.namelist())
         public_course = worker.get(f'/api/courses/{key}').json()
         self.assertNotIn('order',public_course['body'])
         self.assertNotIn('correct',public_course['body']['quiz'][0])
@@ -326,7 +334,7 @@ class TrainingFlow(unittest.TestCase):
         doc = self.approval(self.fixture())
         manual = doc['id']
         media = Path(self.directory.name) / 'media'
-        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+        with patch('Back_end.app.training.service.render_video', side_effect=fake_render('recorded')):
             queued = self.client.post(f'/api/manuals/{manual}/generate')
             self.assertEqual(queued.status_code, 202, queued.text)
             course = self.wait_for_course(queued.json()['id'])
@@ -353,19 +361,14 @@ class TrainingFlow(unittest.TestCase):
         manual = self.approval(self.fixture())['id']
         repo = self.client.app.state.training.repo
         with repo.connect(write=True) as db:
-            db.execute("INSERT INTO courses(id, manual, revision, status, created) VALUES('busy', ?, 1, 'generating', 0)", (manual,))
+            db.execute("INSERT INTO courses(course_id, manual_id, revision, status, created) VALUES('busy', ?, 1, 'generating', 0)", (manual,))
         reply = self.client.delete(f'/api/manuals/{manual}')
         self.assertEqual(reply.status_code, 409)
         self.assertIn('생성', reply.json()['detail'])
         self.assertEqual(self.client.get(f'/api/manuals/{manual}').status_code, 200)
 
     def wait_for_course(self, key):
-        for _ in range(160):
-            course = self.client.get(f'/api/courses/{key}').json()
-            if course['status'] != 'generating':
-                return course
-            time.sleep(.15)
-        self.fail('Content generation timed out')
+        return wait_for_course(self.client, key)
 
     def account(self, username, role):
         payload = {'username': username, 'password':self.member_password}

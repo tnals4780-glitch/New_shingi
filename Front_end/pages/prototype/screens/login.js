@@ -6,10 +6,14 @@ Pages['/login'] = {
       <main class="login">
         ${themeToggle('float')}
         <form class="login-box" id="form">
-          <div class="login-title">WI-Sync</div>
+          <div class="login-title">${BRAND_LOGO}</div>
           <div class="sub center">매뉴얼을 교육 콘텐츠로 바꿔 드려요</div>
           <label>${LIVE ? '아이디' : '이메일'}<input id="email" type="${LIVE ? 'text' : 'email'}" placeholder="${LIVE ? '아이디' : 'name@example.com'}" autocomplete="username" autofocus /></label>
           <label>비밀번호<input id="pw" type="password" placeholder="비밀번호" /></label>
+          <div id="initial" hidden>
+            <label>새 비밀번호 (문자와 숫자 포함 12자 이상)<input id="nextPw" type="password" autocomplete="new-password" /></label>
+            <label>새 비밀번호 확인<input id="repeatPw" type="password" autocomplete="new-password" /></label>
+          </div>
           <div class="error" id="error"></div>
           <button class="btn primary big" id="submit" disabled>로그인</button>
           <div class="center small login-links"><a href="#/pwfind">비밀번호 찾기</a> · 처음이신가요? <a href="#/signup"><b>회원가입</b></a></div>
@@ -34,9 +38,18 @@ Pages['/login'] = {
         // 실제 로그인: POST /api/login → 세션 쿠키
         submit.disabled = true
         try {
-          const me = await Api.login(email.value.trim(), pw.value)
+          const initial = document.getElementById('initial')
+          const next = document.getElementById('nextPw').value
+          if (!initial.hidden && (!next || next !== document.getElementById('repeatPw').value)) {
+            throw new Error('새 비밀번호를 두 번 동일하게 입력하세요.')
+          }
+          const me = await Api.login(email.value.trim(), pw.value, initial.hidden ? undefined : next)
           enterTeamHome(me)
         } catch (err) {
+          if (err.status === 409) {
+            document.getElementById('initial').hidden = false
+            submit.textContent = '암호 변경 후 로그인'
+          }
           document.getElementById('error').textContent = err.message
           submit.disabled = false
         }

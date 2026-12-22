@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from ai import media
+from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import resolve_media, settings
 from Back_end.app.documents.extract import InputError
@@ -143,7 +144,7 @@ def draft_video(body: DraftVideo, request: Request):
             videos.mkdir(exist_ok=True, parents=True)
             with TemporaryDirectory(dir=videos) as temp:
                 voice = render_video(Path(temp), key, {'mode': 'draft'}, scenes, settings(),
-                                     media=assets, windows_voice=True)
+                                     media=assets, windows_voice=True, encoding=codec.configured())
                 (Path(temp) / key / 'lesson.mp4').rename(videos / (key + '.mp4'))
     except InputError as exc:
         raise HTTPException(422, str(exc)) from None

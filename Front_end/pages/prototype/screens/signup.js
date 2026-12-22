@@ -3,11 +3,12 @@
 Pages['/signup'] = {
   title: '회원가입',
   render() {
-    if (LIVE) return '<main class="page narrow"><h1>회원가입</h1><p>계정은 사내 관리자가 발급합니다.</p><a class="btn" href="#/login">로그인</a></main>'
+    if (LIVE) return `<main class="page narrow">${BRAND_LOGO}<h1>회원가입</h1><p>계정은 사내 관리자가 발급합니다.</p><a class="btn" href="#/login">로그인</a></main>`
     return `
       <main class="login">
         ${themeToggle('float')}
         <form class="login-box wide" id="form" novalidate>
+          ${BRAND_LOGO}
           <div class="login-title">회원가입</div>
           ${LIVE ? '<div class="notice orange small">회원가입 API가 아직 없어 가입할 수 없어요. 관리자가 만든 계정으로 로그인해 주세요.</div>' : ''}
           <div class="sub center">이메일로 간단하게 가입해요.</div>
@@ -51,7 +52,7 @@ Pages['/signup'] = {
       if (LIVE) return fail('회원가입 API가 아직 없어요. 관리자가 만든 계정으로 로그인해 주세요.')
       // 이메일 인증: 메일의 링크를 눌러야 매뉴얼을 올릴 수 있다 (시제품: 안내만 보여 주고 "인증했어요"로 넘어감)
       Store.company = { name: '', manager: $('name').value.trim(), email, verified: false }
-      $('form').innerHTML = `<div class="login-title">인증 메일을 보냈어요</div>
+      $('form').innerHTML = `${BRAND_LOGO}<div class="login-title">인증 메일을 보냈어요</div>
         <p class="sub center"><b>${email}</b>로 보낸 메일의 링크를 누르면 가입이 끝나요. 링크는 24시간 동안 쓸 수 있어요.</p>
         <a href="#/home" class="btn primary big" id="verified">인증했어요 (시제품)</a>
         <a href="#/home" class="btn big">인증 전에 둘러보기 (업로드는 잠겨요)</a>

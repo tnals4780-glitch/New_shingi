@@ -5,6 +5,8 @@
 // 서버에 연결하면(LIVE) GET /api/manuals 목록을 보여 주고, 삭제는 DELETE /api/manuals/{id}로 지침서·강좌·학습 기록·파일을 함께 지운다.
 // 강좌를 만드는 중인 지침서는 서버가 409로 거절한다.
 // 여러 개 삭제: 작업마다 체크박스, 맨 위 "전체 선택"과 "선택 삭제" → 확인 창 → 하나씩 DELETE. 못 지운 작업은 이유와 함께 알려 주고 체크를 남긴다.
+// 대기 중·변환 중인 작업이 있으면 5초마다 목록만 다시 불러온다(홈을 떠나면 멈춤).
+let homeTimer = null
 const homeState = { deleted: [], asking: null, done: '', error: '', extended: [], remade: [], liveAsk: null, busy: false, selected: [], bulkAsk: null }
 // 목록 위 도구줄: 전체 선택 · n개 선택 · 선택 삭제
 const bulkBar = () => `
@@ -160,24 +162,43 @@ Pages['/home'] = {
     }
     if (!LIVE) return
     // 실제 목록: GET /api/manuals
+    clearTimeout(homeTimer)
     const box = document.getElementById('jobs')
-    try {
-      const rows = await Api.manuals()
+    let shown = null
+    const load = async () => {
+      let rows
+      try { rows = await Api.manuals() } catch (err) {
+        if (!document.body.contains(box)) return
+        // 처음 불러오기에 실패했을 때만 알린다. 보던 목록이 있으면 그대로 두고 다음 차례에 다시 시도한다.
+        if (shown === null) box.innerHTML = `<li class="list-row"><span class="error">${esc(err.message)}</span></li>`
+        else homeTimer = setTimeout(load, 5000)
+        return
+      }
       if (!document.body.contains(box)) return
-      box.innerHTML = rows.length ? rows.map((m) => {
-        const st = MANUAL_STATUS[m.status] || { label: esc(m.status), tone: 'gray', next: '/review', btn: '열기' }
+      if (rows.some((m) => MANUAL_STATUS[m.status]?.wait)) homeTimer = setTimeout(load, 5000)
+      rows.forEach((m) => (names[m.id] = { id: m.id, name: m.process, rev: m.version }))
+      const html = rows.length ? rows.map((m) => {
+        const st = MANUAL_STATUS[m.status] || { label: m.status, tone: 'gray', next: '/review', btn: '열기' }
         return `
-          <li class="list-row">
+          <li class="list-row${m.status === 'unreadable' ? ' job-failed' : ''}">
             ${pickBox(m.id, m.process, homeState.selected.includes(m.id))}
             <span class="doc-icon">📄</span>
-            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">${leftLabel(m)}</span></div></div>
-            <span class="badge ${st.tone}">${st.label}</span>
-            <a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>
+            <div class="grow"><strong>${esc(m.process)}</strong><div class="muted">${esc(m.version)} · ${m.revision_date ? '개정일 ' + esc(m.revision_date) : ymd(m.created)} · ${esc(m.filename)} · <span class="left-days">${leftLabel(m)}</span></div>
+              ${m.status === 'unreadable' && m.error ? `<div class="muted small job-note">${esc(m.error)}</div>` : ''}</div>
+            <span class="badge ${st.tone}">${esc(manualLabel(m))}</span>
+            ${st.wait ? `<span class="btn ghost-wait" aria-disabled="true">${st.wait}</span>`
+              : `<a href="#${st.next}" class="btn ${st.next === '/upload' ? '' : 'primary'}" data-id="${esc(m.id)}">${st.btn}</a>`}
             ${m.can_extend && m.days_left <= 1 ? `<button class="link ext-live" data-ext="${esc(m.id)}">7일 연장</button>` : ''}
             <button class="link del-live" data-del="${esc(m.id)}" aria-label="${esc(m.process)} 삭제">삭제</button>
           </li>`
       }).join('') : '<li class="list-row muted">아직 올린 매뉴얼이 없어요. 오른쪽 위 버튼으로 시작해 주세요.</li>'
-      rows.forEach((m) => (names[m.id] = { id: m.id, name: m.process, rev: m.version }))
+      if (html === shown) return
+      shown = html
+      // 목록을 바꿔 그려도 키보드 초점은 같은 버튼에 남긴다
+      const focused = box.contains(document.activeElement) ? document.activeElement : null
+      const mark = focused && ['data-pick', 'data-id', 'data-ext', 'data-del'].find((name) => focused.hasAttribute(name))
+      box.innerHTML = html
+      if (mark) box.querySelector(`[${mark}="${CSS.escape(focused.getAttribute(mark))}"]`)?.focus()
       homeState.selected = homeState.selected.filter((id) => names[id])
       bindPicks()
       box.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async () => {
@@ -203,8 +224,7 @@ Pages['/home'] = {
           previewState = freshPreview()
         }
       })
-    } catch (err) {
-      box.innerHTML = `<li class="list-row"><span class="error">${esc(err.message)}</span></li>`
     }
+    await load()
   },
 }

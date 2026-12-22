@@ -25,6 +25,8 @@ New_shingi/
 |-- database/             # database 담당
 |   |-- db/               # DB 연결, 조회·저장
 |   `-- migrations/       # DB 변경 이력
+|       |-- sqlite/       # 교육
+|       `-- postgresql/   # 사원 및 grants/ 권한 SQL
 |-- Searching/            # Searching 담당
 |   |-- evaluations/      # AI 평가 사례와 샘플 지침서
 |   |-- tts/              # 음성 합성 검토

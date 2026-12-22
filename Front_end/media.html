@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WI-sync · 미디어 작업실</title>
+<link rel="icon" type="image/png" href="/assets/styles/wi-sync-favicon.png">
 <style>
 [hidden]{display:none!important}
 *{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#182d40;font:15px/1.55 "Malgun Gothic",sans-serif}
@@ -25,9 +26,10 @@ img,audio{display:block;width:100%;margin:14px 0;border-radius:10px}article a{co
 #movie select{max-width:100%}
 #movie .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
 #movie .remove{float:right;background:#466079;padding:6px 12px}
+header b{display:flex;align-items:center;gap:12px}header b img{width:132px;margin:0;border-radius:0}
 header a{margin-left:12px}
 </style>
-<header><b>WI-sync　/　미디어 작업실</b><nav><a href="#movie">영상 만들기</a><a href="/docs">API 문서</a></nav></header>
+<header><b><img src="/assets/styles/wi-sync-logo-white.png" width="132" height="44" alt="WI-sync">미디어 작업실</b><nav><a href="#movie">영상 만들기</a><a href="/docs">API 문서</a></nav></header>
 <main>
 <form id="maker">
 <h1>자료 만들기</h1>

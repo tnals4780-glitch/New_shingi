@@ -60,7 +60,7 @@ class Retention(unittest.TestCase):
 
     def test_download_restarts_seven_days_once(self):
         doc = self.sample()
-        self.training.repo.execute('UPDATE manuals SET created=?, extended=1 WHERE id=?', (time.time() - 5 * DAY, doc['id']))
+        self.training.repo.execute('UPDATE manuals SET created=?, extended=1 WHERE manual_id=?', (time.time() - 5 * DAY, doc['id']))
         retention.mark_downloaded(self.training.repo, doc['id'])
         first = self.client.get(f'/api/manuals/{doc["id"]}').json()
         self.assertEqual(first['days_left'], 7)
@@ -71,9 +71,9 @@ class Retention(unittest.TestCase):
     def test_sweep_deletes_only_expired_and_skips_generating(self):
         old, busy, fresh = self.sample()['id'], self.sample()['id'], self.sample()['id']
         repo = self.training.repo
-        repo.execute('UPDATE manuals SET created=? WHERE id IN (?,?)', (time.time() - 8 * DAY, old, busy))
+        repo.execute('UPDATE manuals SET created=? WHERE manual_id IN (?,?)', (time.time() - 8 * DAY, old, busy))
         with repo.connect(write=True) as db:
-            db.execute("INSERT INTO courses(id, manual, revision, status, created) VALUES('busy', ?, 0, 'generating', 0)", (busy,))
+            db.execute("INSERT INTO courses(course_id, manual_id, revision, status, created) VALUES('busy', ?, 0, 'generating', 0)", (busy,))
         self.assertEqual(retention.sweep(self.training), [old])
         ids = [m['id'] for m in self.client.get('/api/manuals').json()]
         self.assertNotIn(old, ids)
@@ -83,12 +83,25 @@ class Retention(unittest.TestCase):
         with patch.dict(os.environ, {'WISYNC_AUTO_DELETE': '0'}):
             self.assertEqual(retention.sweep(self.training, now=time.time() + 30 * DAY), [])
 
+    def test_sweep_warns_the_uploader_once_a_day_before(self):
+        # 만료 하루 전 경고 분기는 올린 사람(owner_username AS owner)에게만 한 번 알린다.
+        doc = self.sample()
+        repo = self.training.repo
+        repo.execute('UPDATE manuals SET created=? WHERE manual_id=?', (time.time() - 6.5 * DAY, doc['id']))
+        with patch.object(retention.mail, 'notify_admins') as notify:
+            self.assertEqual(retention.sweep(self.training), [])
+            self.assertEqual(retention.sweep(self.training), [])
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.args[2], 'expiring')
+        self.assertEqual(notify.call_args.args[-1], 'admin')
+        self.assertIsNotNone(repo.one('SELECT warned FROM manuals WHERE manual_id=?', (doc['id'],))['warned'])
+
 
 class Upgrade(unittest.TestCase):
     def test_manuals_made_before_update_start_counting_from_update(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             path = Path(folder) / 'training.sqlite'
-            migrations = Path(__file__).resolve().parents[2] / 'database' / 'migrations'
+            migrations = Path(__file__).resolve().parents[2] / 'database' / 'migrations' / 'sqlite'
             with closing(sqlite3.connect(path)) as db, db:
                 for number in (1, 2, 3):
                     db.executescript(next(migrations.glob(f'00{number}_*.sql')).read_text(encoding='utf-8'))

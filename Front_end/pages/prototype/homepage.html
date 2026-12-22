@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WI-Sync | 작업지침서로 만드는 현장 교육</title>
+  <meta name="description" content="작업지침서 PDF를 담당자가 확인한 교육 영상, 미니게임, 퀴즈로 바꾸는 제조 현장 교육 서비스입니다.">
+  <link rel="icon" type="image/png" href="../../styles/wi-sync-favicon.png">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="../../styles/prototype-fonts.css">
+  <link rel="stylesheet" href="../../styles/prototype-homepage.css">
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header>
+    <div class="wide">
+      <a class="brand" href="#main"><img class="navy" src="../../styles/wi-sync-logo-navy.png" width="1086" height="362" alt="WI-Sync 홈"><img class="white" src="../../styles/wi-sync-logo-white.png" width="1086" height="362" alt="WI-Sync 홈"></a>
+      <nav aria-label="주 메뉴"><a href="#flow">이용 과정</a><a href="#check">내용 확인</a><a href="#trust">자료 관리</a></nav>
+      <div class="tools">
+        <button class="theme" type="button" aria-label="다크 모드로 바꾸기">
+          <svg class="moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <a class="btn small" href="./index.html#/login">로그인</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero">
+      <div class="wrap">
+        <h1><span class="sr">작업지침서가 교육 영상과 퀴즈가 됩니다</span><span aria-hidden="true">작업지침서가<br><em id="word">현장 교육이</em> 됩니다</span></h1>
+        <p class="lead">PDF를 올리고, 담당자가 확인하고, 현장에서 배웁니다.</p>
+        <a class="btn" href="./index.html#/login">로그인하고 시작하기</a>
+        <div class="tabs" role="tablist" aria-label="제품 화면 예시">
+          <button role="tab" id="t0" aria-controls="s0" aria-selected="true">원문 정리</button>
+          <button role="tab" id="t1" aria-controls="s1" aria-selected="false" tabindex="-1">내용 확인</button>
+          <button role="tab" id="t2" aria-controls="s2" aria-selected="false" tabindex="-1">교육 영상</button>
+          <button role="tab" id="t3" aria-controls="s3" aria-selected="false" tabindex="-1">퀴즈</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <div class="stage">
+        <img class="back" src="homepage-assets/fixture.webp" width="1320" height="880" alt="">
+        <section class="scene on" id="s0" role="tabpanel" aria-labelledby="t0">
+          <h2>PDF에서 작업 기준을 꺼냅니다</h2>
+          <div class="pull">
+            <div class="paper">
+              <b>2. 브래킷 고정</b>
+              <svg viewBox="0 0 240 124" role="img" aria-label="브래킷을 볼트 두 개로 고정한 도면"><g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 96h212v18H14z"/><path d="M52 96V82h136v14M92 82V30q0-10 10-10h36q10 0 10 10v52"/><circle cx="120" cy="47" r="13"/><path d="M62 82v-9h18v9M160 82v-9h18v9"/></g><path d="M120 8v112M100 47h40M71 64v56M169 64v56" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="7 3 2 3"/></svg>
+              <p>브래킷은 <mark>M10</mark> 볼트로 고정한다.</p><i></i><i></i>
+            </div>
+            <dl><div><dt>작업 순서</dt><dd>2단계 브래킷 고정</dd></div><div><dt>공구</dt><dd>토크 렌치</dd></div><div><dt>체결 규격</dt><dd>M10 볼트 2개</dd></div></dl>
+          </div>
+        </section>
+        <section class="scene" id="s1" role="tabpanel" aria-labelledby="t1" hidden>
+          <h2>다른 값은 원문과 나란히 봅니다</h2>
+          <div class="choose">
+            <p><span>값이 다름</span>2단계 볼트 규격</p>
+            <div class="yes"><b>M10</b>원문 5쪽</div>
+            <div><b>M8</b>부품표</div>
+          </div>
+        </section>
+        <section class="scene film" id="s2" role="tabpanel" aria-labelledby="t2" hidden>
+          <h2>확인한 값이 영상이 됩니다</h2>
+          <img src="homepage-assets/fixture.webp" width="1320" height="880" alt="교육 영상 예시: 볼트로 고정한 금속 브래킷">
+          <p>브래킷을 M10 볼트로 고정합니다.</p>
+        </section>
+        <section class="scene" id="s3" role="tabpanel" aria-labelledby="t3" hidden>
+          <h2>배운 내용을 바로 풀어 봅니다</h2>
+          <div class="tablet">
+            <p>브래킷을 고정하는 볼트는?</p>
+            <div id="quiz" role="group" aria-label="보기"><button type="button">M8</button><button type="button">M10</button><button type="button">M12</button></div>
+            <p id="answer" role="status">답을 눌러 보세요.</p>
+          </div>
+        </section>
+        <button class="play" type="button" aria-label="자동 넘김 멈추기"><svg class="pause" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 5h4v14H7zM14 5h4v14h-4z" fill="currentColor"/></svg><svg class="start" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>
+        <small>예시 화면</small>
+      </div>
+    </div>
+
+    <section class="flow wrap" id="flow">
+      <h2>지침서 한 권에서<br>현장 교육까지</h2>
+      <div class="river">
+        <svg viewBox="0 0 1200 340" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="g"><stop stop-color="#a6c8ff"/><stop offset=".45" stop-color="#4589ff"/><stop offset="1" stop-color="#0043ce"/></linearGradient></defs><path d="M-40 240C120 240 110 100 300 100S450 240 600 240 740 100 900 100s180 140 340 140" fill="none" stroke="url(#g)" stroke-width="92"/></svg>
+        <ol>
+          <li><b>1</b><h3>올리기</h3><p>PDF와 판, 개정일을 등록합니다.</p></li>
+          <li><b>2</b><h3>확인하기</h3><p>담당자가 교육에 쓸 값을 고릅니다.</p></li>
+          <li><b>3</b><h3>미리보기</h3><p>만든 영상과 문제를 먼저 봅니다.</p></li>
+          <li><b>4</b><h3>전달하기</h3><p>파일 하나로 받아 현장에 보냅니다.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wide">
+      <div class="panel numbers">
+        <h2>복잡한 준비는 줄였습니다</h2>
+        <ul>
+          <li class="pic p1"><strong>500쪽</strong>PDF 한 개로<br>올릴 수 있는 분량</li>
+          <li class="deep"><strong>4단계</strong>업로드부터<br>다운로드까지</li>
+          <li class="pic p2"><strong>3가지</strong>영상, 미니게임,<br>퀴즈</li>
+          <li class="bright"><strong>7일</strong>보관이 끝나면<br>자동 삭제</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wide" id="check">
+      <div class="panel verify">
+        <div><h2>다른 값은<br>사람이 정합니다</h2><p>정리한 값이 원문과 다르면 담당자에게 먼저 보여 줍니다. 확인한 값만 교육에 씁니다.</p></div>
+        <div class="swap" role="img" aria-label="정리한 값 M8을 원문 값 M10으로 바로잡은 예시"><s>M8</s><strong>M10</strong><span>원문 5쪽 · 브래킷은 M10 볼트로 고정한다.</span></div>
+      </div>
+    </section>
+
+    <section class="wide" id="trust">
+      <div class="panel trust">
+        <h2>회사 자료는<br>조심히 다룹니다</h2>
+        <ul>
+          <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a7 7 0 0 0-7 7v4H6v15h20V14h-3v-4a7 7 0 0 0-7-7zm-4 11v-4a4 4 0 0 1 8 0v4z"/></svg><h3>올린 담당자 본인에게만 작업이 보입니다</h3><p>다른 담당자의 작업 목록에는 나오지 않습니다.</p></li>
+          <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 3h14l6 6v20H6zm5 11v3h10v-3zm0 6v3h10v-3z"/></svg><h3>누가 어떤 값을 골랐는지 기록으로 남습니다</h3><p>고른 값과 사유, 시각이 검수 기록 파일에 담깁니다.</p></li>
+          <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 5h26v18H3zm3 3v12h20V8zm4 17h12v3H10z"/></svg><h3>교육 자료는 인터넷 없이 열립니다</h3><p>현장 PC와 태블릿에서 파일을 열면 바로 시작합니다.</p></li>
+          <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 4h10v3h7v3H4V7h7zM6 12h20l-2 17H8z"/></svg><h3>7일이 지나면 원본까지 지웁니다</h3><p>받지 않은 자료는 올린 날부터, 받은 자료는 처음 받은 날부터 셉니다.</p></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="end wrap">
+      <h2>첫 작업지침서를<br>올려 보세요</h2>
+      <p class="lead">글자를 선택할 수 있는 PDF면 됩니다.</p>
+      <a class="btn" href="./index.html#/login">로그인하고 시작하기</a>
+    </section>
+  </main>
+
+  <footer><div class="wrap"><img src="../../styles/wi-sync-logo-white.png" width="1086" height="362" alt="WI-Sync"><nav aria-label="바닥글 메뉴"><a href="#flow">이용 과정</a><a href="#check">내용 확인</a><a href="#trust">자료 관리</a><a href="./index.html#/login">로그인</a></nav></div></footer>
+
+  <script src="screens/homepage.js"></script>
+</body>
+</html>

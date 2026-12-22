@@ -138,6 +138,7 @@ if (LIVE) {
   let draft = null
   let selected = 0
   let message = ''
+  let mismatch = null // 원문과 다른 값 확정을 기다리는 중: { list, run }
   const blank = () => ({title: '', detail: '', locator: '', quote: '', ordered: false, issues: []})
 
   Pages['/edit'] = {
@@ -149,7 +150,11 @@ if (LIVE) {
         draft = { id: doc.id, revision: doc.revision, outline: structuredClone(doc.outline) }
         selected = 0
         message = ''
+        mismatch = null
       }
+      // 미리보기의 "고치러 가기"에서 오면 그 단계를 바로 연다
+      if (editState.step) { selected = Math.min(editState.step, draft.outline.length) - 1; editState.step = 0 }
+      const held = heldSteps(draft.outline)
       const step = draft.outline[selected]
       const photoChoices = doc.assets || []
       const selectedPhoto = photoChoices.find(asset => asset.name === step?.image)
@@ -174,12 +179,15 @@ if (LIVE) {
                 ${photoChoices.map(asset => `<option value="${esc(asset.name)}" ${step.image === asset.name ? 'selected' : ''}>${esc(asset.locator)} · ${esc(asset.name)}</option>`).join('')}
               </select></label>
               <label><input name="ordered" type="checkbox" ${step.ordered?'checked':''}> 작업 순서를 확인했습니다</label>
-              ${step.issues.length ? `<p class="notice orange">${step.issues.map(esc).join('<br>')}</p>
+              ${step.issues.length ? `<p class="notice orange">${step.issues.map((issue) => esc(issue) + (step.holds?.[issue] ? ` <b>(보류 중 · 사유: ${esc(step.holds[issue])})</b>` : '')).join('<br>')}</p>
                 <label><input name="resolved" type="checkbox"> 원문과 대조해 확인 항목을 해결했습니다</label>` : ''}
+              ${Object.entries(step.confirmed || {}).map(([value, why]) => `<p class="notice blue small">원문과 다르지만 확정한 값: <b>${esc(value)}</b> · 사유: ${esc(why)}</p>`).join('')}
               <button class="btn primary" type="submit">검토 저장</button>
               <button class="btn" type="button" id="rebuild">승인하고 영상·퀴즈·게임 다시 만들기</button>
               <p class="muted small">영상·퀴즈·게임은 승인한 작업 단계와 똑같이 만들어요. 내용을 바꾸려면 여기서 단계를 고친 뒤 다시 만들어 주세요.</p>
+              ${held.length ? `<p class="notice orange small">보류한 단계 ${held.length}개는 빼고 만들어요: ${held.map(({ step: st, no }) => `${no}단계 ${esc(st.title)}`).join(', ')}${numericHeld(draft.outline) ? '<br>수치 항목이 있어서, 확인하기 전에는 게시하거나 다운로드할 수 없어요.' : ''}</p>` : ''}
              </form>` : ''}
+            ${mismatch ? confirmBox(mismatch.list) : ''}
             <p id="edit-message" role="status">${esc(message)}</p>
           </section>
           <section class="card"><h2>원문</h2>
@@ -222,15 +230,17 @@ if (LIVE) {
           step.roi = null
         }
         step.ordered = data.has('ordered')
-        if (data.has('resolved')) step.issues = []
+        if (data.has('resolved')) { step.issues = []; step.holds = {} }
       }
       document.getElementById('step-select').onchange = event => {
         updateDraft()
+        mismatch = null
         selected = Number(event.target.value)
         render()
       }
       document.getElementById('append-step').onclick = () => {
         updateDraft()
+        mismatch = null
         selected = draft.outline.length ? selected + 1 : 0
         draft.outline.splice(selected, 0, blank())
         render()
@@ -251,33 +261,56 @@ if (LIVE) {
         document.getElementById('step-source').textContent =
           doc.sections.find(section => section.locator === form.elements.locator.value)?.text || ''
       }
+      // 저장하고 화면의 초안을 서버 값으로 맞춘다 (보던 단계는 그대로)
+      const keep = (saved) => {
+        reviewState = { ...freshReview(), doc: saved }
+        draft = { id: doc.id, revision: saved.revision, outline: structuredClone(saved.outline) }
+        selected = Math.min(selected, draft.outline.length - 1)
+      }
+      const fail = (err, run) => {
+        mismatch = isMismatch(err) ? { list: err.mismatches, run } : null
+        message = mismatch ? '' : friendlyError(err.message)
+      }
+      const show = () => {
+        if (location.hash !== '#/edit') return
+        render()
+        if (mismatch) document.getElementById('confirmTitle')?.focus()
+      }
       // 고친 단계를 저장·승인하고 콘텐츠를 새로 만든다 (민기 결정 2026-12-21: 직접 수정은 단계 고치고 다시 만들기)
       document.getElementById('rebuild').onclick = async event => {
         updateDraft()
         event.target.disabled = true
+        await rebuild()
+      }
+      async function rebuild() {
+        mismatch = null
         try {
-          const saved = await Api.review(doc.id, draft.outline, doc.revision)
-          reviewState.doc = await Api.review(doc.id, saved.outline, saved.revision, true)
+          keep(await Api.review(doc.id, draft.outline, draft.revision))
+          keep(await Api.review(doc.id, draft.outline, draft.revision, true, heldSteps(draft.outline).length > 0))
           await Api.generate(doc.id)
           previewState = freshPreview()
           return go('/preview')
-        } catch (err) {
-          message = friendlyError(err.message)
-        }
-        if (location.hash === '#/edit') render()
+        } catch (err) { fail(err, rebuild) }
+        show()
       }
       form.onsubmit = async event => {
         event.preventDefault()
         updateDraft()
         event.submitter.disabled = true
+        await save()
+      }
+      async function save() {
+        mismatch = null
         try {
-          reviewState.doc = await Api.review(doc.id, draft.outline, doc.revision)
-          draft = { id: doc.id, revision: reviewState.doc.revision, outline: structuredClone(reviewState.doc.outline) }
+          keep(await Api.review(doc.id, draft.outline, draft.revision))
           message = '검토 내용을 저장했습니다.'
-        } catch (err) {
-          message = err.message
-        }
-        if (location.hash === '#/edit') render()
+        } catch (err) { fail(err, save) }
+        show()
+      }
+      if (mismatch) {
+        const run = mismatch.run
+        bindConfirm(mismatch.list, draft.outline, (steps) => { updateDraft(); steps.forEach((st, i) => { draft.outline[i].confirmed = st.confirmed }); run() },
+          () => { mismatch = null; render() })
       }
     },
   }
