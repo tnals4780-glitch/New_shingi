@@ -30,6 +30,8 @@ def metadata(asset, data):
 
 
 def save(root, asset, scenes):
+    if not isinstance(scenes, list):
+        raise InputError('장면 목록이 필요합니다.')
     target = folder(root, asset) / 'scenes.json'
     data = json.dumps(scenes, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
     info = metadata(asset, data)
@@ -47,9 +49,21 @@ def save(root, asset, scenes):
         try:
             if metadata(asset, checked(temp).read_bytes()) != info:
                 raise InputError('장면 기록 검증 실패')
-            temp.replace(target)
+            try:
+                if os.name == 'nt':
+                    temp.rename(target)  # Windows rejects existing destinations.
+                else:
+                    os.link(temp, target)  # Atomic no-replace publication on POSIX.
+            except FileExistsError:
+                pass  # Verify the winning writer's bytes below.
         finally:
             temp.unlink(missing_ok=True)
+    if os.name == 'posix':
+        fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
     if load(root, asset, info) != scenes:
         raise InputError('장면 복원 검증 실패')
     return info
@@ -57,6 +71,9 @@ def save(root, asset, scenes):
 
 def load(root, asset, info):
     data = checked(folder(root, asset) / 'scenes.json').read_bytes()
-    if info != metadata(asset, data):
+    if not isinstance(info, dict) or type(info.get('size')) is not int or info != metadata(asset, data):
         raise InputError('장면 파일 검증 실패')
-    return json.loads(data)
+    result = json.loads(data)
+    if not isinstance(result, list):
+        raise InputError('장면 목록이 필요합니다.')
+    return result

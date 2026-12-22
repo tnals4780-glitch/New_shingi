@@ -12,32 +12,52 @@ def check(directory):
     root = directory / 'media'
     uri = (directory / 'training.sqlite').as_uri() + '?mode=ro'
     active = set()
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        for key, status, raw in db.execute('SELECT id,status,body FROM courses'):
-            body = json.loads(raw)
-            asset = body.get('video_asset', key)
-            if status == 'generating':
-                active.add(key)
-            if 'scene_file' in body or 'scenes' in body:
-                active.add(asset)
+    try:
+        scenes.folder(root, '0' * 32)
+        folders = list(root.iterdir())
+    except (OSError, ValueError, RuntimeError):
+        yield 'inspect', 'media'
+        return
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            active.update(row[0] for row in db.execute('SELECT id FROM manuals'))
+            for key, status, raw, manual, revision in db.execute(
+                    'SELECT id,status,body,manual,revision FROM courses'):
+                if status == 'generating':
+                    active.add(key)
                 try:
-                    scenes.checked(scenes.folder(root, asset) / 'lesson.mp4')
+                    body = json.loads(raw)
+                    if not isinstance(body, dict):
+                        raise ValueError('invalid body')
+                    if not {'scenes', 'scene_file', 'video_asset'}.intersection(body):
+                        continue
+                    asset = body.get('video_asset', key)
+                    folder = scenes.folder(root, asset)
+                    if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+                                      (asset, manual, revision)).fetchone():
+                        raise ValueError('asset mismatch')
+                    active.add(asset)
+                    scenes.checked(folder / 'lesson.mp4')
                     if 'scene_file' in body:
                         data = scenes.load(root, asset, body['scene_file'])
                         if data != body.get('scenes', data):
                             raise ValueError('mismatch')
-                except (ValueError, OSError, RuntimeError):
+                    elif not isinstance(body.get('scenes'), list):
+                        raise ValueError('missing scenes')
+                except (ValueError, OSError, RuntimeError, TypeError):
                     yield 'invalid', key
-    for folder in root.iterdir():
+    except sqlite3.Error:
+        yield 'inspect', 'training.sqlite'
+        return
+    for folder in folders:
         if folder.name in active:
             continue
         try:
             target = scenes.folder(root, folder.name)
+            if any(target.iterdir()):
+                yield 'unreferenced', folder.name
         except (ValueError, OSError, RuntimeError):
             yield 'inspect', folder.name
-            continue
-        if (target / 'scenes.json').exists() or (target / 'lesson.mp4').exists():
-            yield 'unreferenced', folder.name
 
 
 if __name__ == '__main__':
