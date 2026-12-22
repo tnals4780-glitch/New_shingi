@@ -23,6 +23,16 @@ from Back_end.app.documents.manuals import dashboard_step
 from Back_end.app.main import create_app
 
 
+def fake_render(voice='stub'):
+    """render_video 대신 쓰는 가짜. 게시 검증이 확인하는 <강좌ID>/lesson.mp4 자리만 만든다."""
+    def render(files, course, *args, **kwargs):
+        folder = files / course
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'lesson.mp4').write_bytes(b'stub')
+        return voice
+    return render
+
+
 class TrainingFlow(unittest.TestCase):
     def test_analysis_json_is_saved_only_after_approval_and_requires_admin(self):
         doc = self.fixture()
@@ -326,7 +336,7 @@ class TrainingFlow(unittest.TestCase):
         doc = self.approval(self.fixture())
         manual = doc['id']
         media = Path(self.directory.name) / 'media'
-        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+        with patch('Back_end.app.training.service.render_video', side_effect=fake_render('recorded')):
             queued = self.client.post(f'/api/manuals/{manual}/generate')
             self.assertEqual(queued.status_code, 202, queued.text)
             course = self.wait_for_course(queued.json()['id'])

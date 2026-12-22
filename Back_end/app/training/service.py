@@ -48,6 +48,18 @@ def verified_payload(kind, payload, ids, steps):
     return clean
 
 
+class PublishError(InputError):
+    """게시 거절 사유. code로 원인을, action으로 다음에 할 일을 알린다.
+
+    action: 'reapprove' = 내용 확인을 다시 승인한 뒤 새로 생성, 'regenerate' = 같은 승인본에서 다시 생성,
+            'generate' = 빠진 콘텐츠를 생성, 'reload' = 화면을 새로 고쳐 상태 확인
+    """
+
+    def __init__(self, code, message, action):
+        super().__init__(message)
+        self.code, self.action = code, action
+
+
 def approved_outline(db, manual_id, revision):
     """게시 직전, 같은 트랜잭션에서 승인본이 현재 지침서 단계와 같고 원문 근거 검사를 다시 통과하는지 확인한다."""
     row = db.execute(
@@ -55,43 +67,66 @@ def approved_outline(db, manual_id, revision):
            FROM approved_snapshots s JOIN manuals m ON m.id=s.manual AND m.revision=s.revision
            WHERE s.manual=? AND s.revision=? AND m.status='approved'""",
         (manual_id, revision)).fetchone()
-    error = '승인본과 원문을 확인한 뒤 다시 검수해 주세요.'
     if not row:
-        raise InputError(error)
+        raise PublishError('approval_missing', '현재 리비전의 승인 기록이 없습니다. 내용 확인을 다시 승인한 뒤 새로 만들어 주세요.',
+                           'reapprove')
     try:
         saved = json.loads(row['outline'])
-        checked = ground([Step.model_validate(step) for step in saved],
-                         json.loads(row['sections']), json.loads(row['assets']))
-        if (saved != json.loads(row['current_outline']) or any(step['issues'] for step in checked)
-                or sum(step['ordered'] for step in checked) < 2):
-            raise InputError(error)
-    except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise InputError(error) from exc
+        current = json.loads(row['current_outline'])
+        sections, assets = json.loads(row['sections']), json.loads(row['assets'])
+        steps = [Step.model_validate(step) for step in saved]
+    except (ValueError, TypeError) as exc:
+        raise PublishError('approval_invalid', '승인본을 읽을 수 없습니다. 내용 확인을 다시 승인한 뒤 새로 만들어 주세요.',
+                           'reapprove') from exc
+    if saved != current:
+        raise PublishError('approval_changed', '승인 이후 작업 단계가 바뀌었습니다. 다시 승인한 뒤 새로 만들어 주세요.',
+                           'reapprove')
+    try:
+        checked = ground(steps, sections, assets)
+    except InputError as exc:
+        raise PublishError('source_recheck_failed', f'원문 근거를 다시 대조하지 못했습니다: {exc} 내용 확인에서 고쳐 다시 승인해 주세요.',
+                           'reapprove') from exc
+    issues = [f"{step['title']} - {issue}" for step in checked for issue in step['issues']]
+    if issues:
+        # 승인 뒤 검수 규칙이 강화된 경우에도 어떤 단계의 무엇 때문인지 알 수 있게 한다.
+        raise PublishError('source_recheck_failed',
+                           f'현재 검수 기준으로 원문을 다시 대조하니 확인할 항목이 있습니다: {issues[0]}'
+                           + (f' 외 {len(issues) - 1}건' if len(issues) > 1 else '')
+                           + '. 내용 확인에서 고쳐 다시 승인한 뒤 새로 만들어 주세요.', 'reapprove')
+    if sum(step['ordered'] for step in checked) < 2:
+        raise PublishError('source_recheck_failed', '순서가 확인된 단계가 2개 이상 필요합니다. 내용 확인에서 다시 승인해 주세요.',
+                           'reapprove')
     # 콘텐츠는 생성할 때 쓴 승인본(저장된 그대로)과 대조한다.
     return saved
 
 
 def verify_for_publication(body, steps, revision, version):
     """저장된 ready 표시만 믿지 않고, 승인본 기준으로 세 콘텐츠의 근거를 다시 확인한다."""
-    try:
-        if (body.get('schema_version') != 1 or body['outline_revision'] != revision
-                or body['document_version'] != version):
-            raise InputError('승인 버전이 일치하지 않습니다. 승인본에서 다시 생성하세요.')
-        expected = [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
-                    for i, step in enumerate(steps, 1)]
-        if body['study_steps'] != expected:
-            raise InputError('학습 단계가 승인본과 일치하지 않습니다.')
-        for kind, schema in KINDS.items():
-            item = body['items'][kind]
-            if item['status'] != 'ready':
-                raise InputError('영상, 퀴즈, 미니게임을 모두 생성하고 검수한 뒤 게시해 주세요.')
+    if not isinstance(body, dict) or body.get('schema_version') != 1 or not isinstance(body.get('items'), dict):
+        raise PublishError('content_outdated', '이전 형식으로 만든 교육 자료라 다시 확인할 수 없습니다. 승인본에서 다시 생성해 주세요.',
+                           'regenerate')
+    if body.get('outline_revision') != revision or body.get('document_version') != version:
+        raise PublishError('content_outdated', '예전 승인본으로 만든 교육 자료입니다. 최신 승인본에서 다시 생성해 주세요.',
+                           'regenerate')
+    names = {'video': '영상', 'quiz': '퀴즈', 'game': '미니게임'}
+    missing = [names[kind] for kind in KINDS if not isinstance(body['items'].get(kind), dict)
+               or body['items'][kind].get('status') != 'ready']
+    if missing:
+        raise PublishError('content_incomplete', f'{", ".join(missing)}을(를) 만든 뒤 게시해 주세요. 영상, 퀴즈, 미니게임이 모두 필요합니다.',
+                           'generate')
+    expected = [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
+                for i, step in enumerate(steps, 1)]
+    if body.get('study_steps') != expected:
+        raise PublishError('content_mismatch', '학습 단계가 승인본과 다릅니다. 승인본에서 다시 생성해 주세요.', 'regenerate')
+    for kind, schema in KINDS.items():
+        try:
             payload = {field: body[field] for field in schema.model_fields}
-            if verified_payload(kind, payload, item['step_ids'], steps) != payload:
-                raise InputError('저장된 교육 콘텐츠 형식을 확인하세요.')
-    except InputError:
-        raise
-    except (KeyError, TypeError, IndexError, AttributeError, ValueError) as exc:
-        raise InputError('콘텐츠와 승인 단계의 일치 여부를 확인한 뒤 다시 생성하세요.') from exc
+            same = verified_payload(kind, payload, body['items'][kind]['step_ids'], steps) == payload
+        except (InputError, KeyError, TypeError, IndexError, AttributeError, ValueError):
+            same = False
+        if not same:
+            raise PublishError('content_mismatch', f'{names[kind]} 내용이 승인본과 다릅니다. 승인본에서 다시 생성해 주세요.',
+                               'regenerate')
 
 
 class Training:
@@ -232,16 +267,35 @@ class Training:
         with self.repo.connect(write=True) as db:
             current = db.execute('SELECT c.status,c.revision,c.body,m.version,m.revision AS active_revision,m.status AS manual_status FROM courses c JOIN manuals m ON c.manual=m.id WHERE c.id=?',
                                  (course['id'],)).fetchone()
-            if current['status'] != 'review' or current['revision'] != current['active_revision'] or current['manual_status'] != 'approved':
-                raise InputError('게시할 수 없는 상태입니다. 작업 단계와 콘텐츠의 승인 상태를 확인하세요.')
+            if current['status'] != 'review':
+                raise PublishError('course_state', '미리보기(검토) 상태의 교육 자료만 게시할 수 있습니다. 화면을 새로 고쳐 상태를 확인해 주세요.',
+                                   'reload')
+            if current['revision'] != current['active_revision'] or current['manual_status'] != 'approved':
+                raise PublishError('content_outdated', '지침서가 다시 검수되어 이 교육 자료는 예전 승인본 기준입니다. 최신 승인본에서 다시 생성해 주세요.',
+                                   'regenerate')
             steps = approved_outline(db, course['manual'], current['revision'])
-            verify_for_publication(json.loads(current['body']), steps, current['revision'], current['version'])
+            body = json.loads(current['body'])
+            verify_for_publication(body, steps, current['revision'], current['version'])
+            self.check_video(db, course, current['revision'], body)
             db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual IN
                           (SELECT id FROM manuals WHERE family=?)""", (course['family'],))
             db.execute("UPDATE courses SET status='published', published=? WHERE id=?", (time.time(), course['id']))
             db.execute("""UPDATE publication_requests SET status='fulfilled', course=?
                           WHERE manual=? AND revision=? AND status='pending'""",
                        (course['id'], course['manual'], course['revision']))
+
+    def check_video(self, db, course, revision, body):
+        """영상 참조가 이 강좌나 같은 승인본에서 만든 강좌를 가리키고, 실제 MP4 파일이 있는지 확인한다."""
+        asset = body.get('video_asset')
+        allowed = isinstance(asset, str) and (asset == course['id'] or db.execute(
+            'SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+            (asset, course['manual'], revision)).fetchone())
+        root = self.files.resolve()
+        path = self.files / asset / 'lesson.mp4' if allowed else None
+        if (not allowed or body.get('format') != 'MP4' or not isinstance(body.get('voice'), str)
+                or path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root)):
+            raise PublishError('video_missing', '영상 파일을 찾을 수 없거나 다른 자료를 가리킵니다. 영상을 다시 생성해 주세요.',
+                               'regenerate')
 
     def score(self, course, user, kind, answers, *, record=True):
         body = course['body']

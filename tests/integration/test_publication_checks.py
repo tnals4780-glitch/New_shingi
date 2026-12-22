@@ -1,9 +1,9 @@
 """게시 직전 승인본 재검증과 토크 단위 검사 (합성 지침서, 모델·영상 도구 없이 실행)."""
 import json
-from copy import deepcopy
-from unittest.mock import patch
-
 import unittest
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
 
 from tests.integration import test_training
 
@@ -28,7 +28,20 @@ class PublicationChecks(unittest.TestCase):
     def publish(self, key):
         return self.client.post(f'/api/courses/{key}/publish')
 
-    @patch(RENDER, return_value='stub')
+    def assertRejected(self, key, code, action):
+        reply = self.publish(key)
+        self.assertEqual(reply.status_code, 422, reply.text)
+        self.assertEqual((reply.json()['code'], reply.json()['action']), (code, action), reply.text)
+        return reply.json()['detail']
+
+    def ready_course(self):
+        doc = self.approval(self.fixture())
+        with patch(RENDER, side_effect=test_training.fake_render()):
+            key = self.generate(doc)
+            course = self.wait_for_course(key)
+        return doc, key, course
+
+    @patch(RENDER, side_effect=test_training.fake_render())
     def test_course_must_have_all_three_contents(self, render):
         doc = self.approval(self.fixture())
         single = self.generate(doc, kind='quiz')
@@ -45,7 +58,7 @@ class PublicationChecks(unittest.TestCase):
         published = self.publish(full)
         self.assertEqual(published.status_code, 200, published.text)
 
-    @patch(RENDER, return_value='stub')
+    @patch(RENDER, side_effect=test_training.fake_render())
     def test_snapshot_and_source_are_rechecked(self, render):
         doc = self.approval(self.fixture())
         key = self.generate(doc)
@@ -53,12 +66,13 @@ class PublicationChecks(unittest.TestCase):
         self.assertTrue(all(item['status'] == 'ready' for item in course['body']['items'].values()))
         repo = self.client.app.state.training.repo
         # 원문 근거가 사라지거나 승인 기록이 없으면 저장된 ready 표시가 있어도 게시하지 않습니다.
-        for sql in ("UPDATE manuals SET sections='[]'", 'DELETE FROM approved_snapshots'):
+        for sql, code in (("UPDATE manuals SET sections='[]'", 'source_recheck_failed'),
+                          ('DELETE FROM approved_snapshots', 'approval_missing')):
             repo.execute(sql)
-            self.assertEqual(self.publish(key).status_code, 422)
+            self.assertRejected(key, code, 'reapprove')
         self.assertEqual(repo.one("SELECT status FROM courses WHERE id=?", (key,))['status'], 'review')
 
-    @patch(RENDER, return_value='stub')
+    @patch(RENDER, side_effect=test_training.fake_render())
     def test_tampered_content_is_rejected(self, render):
         doc = self.approval(self.fixture())
         key = self.generate(doc)
@@ -147,3 +161,63 @@ class PublicationChecks(unittest.TestCase):
         result = self.client.put(f"/api/manuals/{doc['id']}/review",
                                  json={'steps': steps, 'revision': result.json()['revision'], 'approve': True})
         self.assertEqual(result.status_code, 200, result.text)
+
+    def test_rejection_reasons_have_codes(self):
+        doc, key, course = self.ready_course()
+        repo = self.client.app.state.training.repo
+        original = course['body']
+        video = Path(self.flow.directory.name) / 'media' / key / 'lesson.mp4'
+
+        def store(body):
+            repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+
+        # 영상 파일이 없거나 다른 자료를 가리키면 영상을 다시 만들라고 알립니다.
+        video.unlink()
+        self.assertIn('영상', self.assertRejected(key, 'video_missing', 'regenerate'))
+        video.write_bytes(b'stub')
+        for asset in ('../outside', 'other-course', None):
+            store({**original, 'video_asset': asset})
+            self.assertRejected(key, 'video_missing', 'regenerate')
+        store({**original, 'format': 'WEBM'})
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        # 이전 형식(schema_version 없음)·예전 승인본 기준 강좌는 다시 생성해야 합니다.
+        legacy = {k: v for k, v in original.items() if k != 'schema_version'}
+        store(legacy)
+        self.assertIn('다시 생성', self.assertRejected(key, 'content_outdated', 'regenerate'))
+        store({**original, 'outline_revision': original['outline_revision'] - 1})
+        self.assertRejected(key, 'content_outdated', 'regenerate')
+        # 승인 뒤 검수 규칙이 강화되어 원문 재대조에 걸리면 어느 단계·무슨 항목인지 알려 줍니다.
+        store(original)
+        with patch('Back_end.app.reviews.manuals.missing_torque_unit', return_value=True):
+            detail = self.assertRejected(key, 'source_recheck_failed', 'reapprove')
+        self.assertIn('단위', detail)
+        self.assertIn(original['study_steps'][0]['title'], detail)
+        # 승인본이 현재 단계와 다르면 다시 승인해야 합니다.
+        outline = json.loads(repo.one('SELECT outline FROM manuals WHERE id=?', (doc['id'],))['outline'])
+        changed = [dict(step) for step in outline]
+        changed[0]['detail'] += ' (승인 뒤 수정)'
+        repo.execute('UPDATE manuals SET outline=? WHERE id=?', (json.dumps(changed), doc['id']))
+        self.assertRejected(key, 'approval_changed', 'reapprove')
+        repo.execute('UPDATE manuals SET outline=? WHERE id=?', (json.dumps(outline), doc['id']))
+        self.assertEqual(self.publish(key).status_code, 200)
+        self.assertRejected(key, 'course_state', 'reload')
+
+    def test_partial_course_asks_to_generate(self):
+        doc = self.approval(self.fixture())
+        key = self.generate(doc, kind='quiz')
+        self.wait_for_course(key)
+        detail = self.assertRejected(key, 'content_incomplete', 'generate')
+        self.assertIn('영상', detail)
+        self.assertIn('미니게임', detail)
+
+    @patch(RENDER, side_effect=test_training.fake_render())
+    def test_regenerated_course_may_reuse_base_video(self, render):
+        # 퀴즈만 다시 만든 강좌는 같은 승인본의 이전 강좌 영상을 그대로 씁니다.
+        doc = self.approval(self.fixture())
+        base = self.generate(doc)
+        self.wait_for_course(base)
+        key = self.generate(doc, kind='quiz', base=base)
+        course = self.wait_for_course(key)
+        self.assertEqual(course['body']['video_asset'], base)
+        published = self.publish(key)
+        self.assertEqual(published.status_code, 200, published.text)
