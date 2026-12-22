@@ -27,9 +27,9 @@ def validate(profile, timing):
 
 
 def configured():
-    """환경변수에서 읽은 (프로필, 재생 시간 방식). 값이 비어 있으면 기본값을 씁니다."""
-    return validate(os.getenv('WISYNC_VIDEO_PROFILE') or DEFAULT[0],
-                    os.getenv('WISYNC_VIDEO_TIMING') or DEFAULT[1])
+    """환경변수에서 읽은 (프로필, 재생 시간 방식). 값이 비어 있거나 공백뿐이면 기본값을 씁니다."""
+    return validate(os.getenv('WISYNC_VIDEO_PROFILE', '').strip() or DEFAULT[0],
+                    os.getenv('WISYNC_VIDEO_TIMING', '').strip() or DEFAULT[1])
 
 
 def video_args(encoding=DEFAULT):
