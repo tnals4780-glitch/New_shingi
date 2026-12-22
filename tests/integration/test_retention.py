@@ -88,7 +88,7 @@ class Upgrade(unittest.TestCase):
     def test_manuals_made_before_update_start_counting_from_update(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             path = Path(folder) / 'training.sqlite'
-            migrations = Path(__file__).resolve().parents[2] / 'database' / 'migrations'
+            migrations = Path(__file__).resolve().parents[2] / 'database' / 'migrations' / 'sqlite'
             with closing(sqlite3.connect(path)) as db, db:
                 for number in (1, 2, 3):
                     db.executescript(next(migrations.glob(f'00{number}_*.sql')).read_text(encoding='utf-8'))
