@@ -23,8 +23,11 @@ class EncodingOptions(unittest.TestCase):
         self.assertEqual(codec.DEFAULT, ('legacy', 'shortest'))
         self.assertEqual(codec.video_args(), ['-c:v', 'libx264', '-preset', 'ultrafast'])
         self.assertEqual(codec.speech_end(codec.DEFAULT, 'not-read.wav'), ['-shortest'])
-        with patch.dict(os.environ, {'WISYNC_VIDEO_PROFILE': '', 'WISYNC_VIDEO_TIMING': ''}):
-            self.assertEqual(codec.configured(), codec.DEFAULT)
+        for blank in ('', '   '):
+            with patch.dict(os.environ, {'WISYNC_VIDEO_PROFILE': blank, 'WISYNC_VIDEO_TIMING': blank}):
+                self.assertEqual(codec.configured(), codec.DEFAULT)
+        with patch.dict(os.environ, {'WISYNC_VIDEO_PROFILE': ' veryfast-18 ', 'WISYNC_VIDEO_TIMING': 'fixed'}):
+            self.assertEqual(codec.configured(), ('veryfast-18', 'fixed'))
 
     def test_profiles_and_fixed_timing(self):
         for profile, crf in (('veryfast-18', '18'), ('veryfast-23', '23'), ('medium-18', '18')):
