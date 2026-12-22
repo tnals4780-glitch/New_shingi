@@ -221,3 +221,133 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(course['body']['video_asset'], base)
         published = self.publish(key)
         self.assertEqual(published.status_code, 200, published.text)
+
+    def test_scene_integrity_and_permissions(self):
+        import hashlib
+        _, key, course = self.ready_course()
+        training = self.client.app.state.training
+        body = training.repo.course(key)['body']
+        self.assertNotIn('scenes', body)
+        path = training.files / key / 'scenes.json'
+        data = path.read_bytes()
+        self.assertEqual(body['scene_file'], dict(path=f'{key}/scenes.json', size=len(data),
+                                                 sha256=hashlib.sha256(data).hexdigest()))
+        self.assertEqual(json.loads(data), course['body']['scenes'])
+        self.assertNotIn('scene_file', course['body'])
+        url = f'/api/courses/{key}/video'
+        path.write_bytes(data + b' ')
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        self.assertEqual(self.client.get(url).status_code, 422)
+        path.unlink()
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        path.write_bytes(data)
+        body['scene_file']['path'] = '../scenes.json'
+        training.repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+        self.assertEqual(self.client.get(url).status_code, 422)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_expired_shared_scenes(self):
+        from Back_end.app.training import retention
+        doc, base, _ = self.ready_course()
+        key = self.generate(doc, kind='quiz', base=base)
+        self.wait_for_course(key)
+        training = self.client.app.state.training
+        self.assertNotIn('scenes', training.repo.course(key)['body'])
+        path = training.files / base / 'scenes.json'
+        self.assertTrue(path.exists())
+        training.repo.execute('UPDATE manuals SET created=0 WHERE id=?', (doc['id'],))
+        with patch.dict('os.environ', WISYNC_AUTO_DELETE='1'):
+            self.assertIn(doc['id'], retention.sweep(training))
+        self.assertFalse(path.exists())
+
+    def test_hard_link_and_manual_cleanup_retry(self):
+        doc, key, _ = self.ready_course()
+        training = self.client.app.state.training
+        path = training.files / key / 'scenes.json'
+        link = training.files / 'outside.json'
+        link.hardlink_to(path)
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        link.unlink()
+        with patch('Back_end.app.training.service.rmtree', side_effect=PermissionError):
+            training.delete_manual(doc['id'])
+        self.assertTrue(path.exists())
+        training.drain_cleanup()
+        self.assertFalse(path.exists())
+        self.assertEqual(training.repo.many('SELECT * FROM media_cleanup'), [])
+
+    def test_b15e944_missing_video_contract(self):
+        doc, key, course = self.ready_course()
+        training = self.client.app.state.training
+        (training.files / key / 'lesson.mp4').unlink()
+        quiz = self.generate(doc, kind='quiz')
+        self.wait_for_course(quiz)
+        for target in (key, quiz):
+            url = f'/api/courses/{target}'
+            for suffix, status, detail in [('video', 404, '재생할 영상이 없습니다.'),
+                                           ('package', 409, '게시가 완료된 영상·게임·퀴즈가 필요합니다.')]:
+                response = self.client.get(f'{url}/{suffix}')
+                self.assertEqual((response.status_code, response.json()), (status, {'detail': detail}))
+            checks = self.client.get(url + '/checks')
+            self.assertEqual(checks.status_code, 200)
+            self.assertIsNone(checks.json()['video_seconds'])
+            self.assertEqual(checks.json()['scenes'], len(course['body']['scenes']) if target == key else 0)
+        training.repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(course['body']), key))
+        reply = self.client.post(f"/api/manuals/{doc['id']}/generate", json=dict(kind='quiz', base=key))
+        self.assertEqual(reply.status_code, 422)
+
+    def test_authorize_before_loading_and_score_without_video(self):
+        _, key, course = self.ready_course()
+        worker = self.flow.account('scenelearner', 'learner')
+        url = f'/api/courses/{key}'
+        with patch('Back_end.app.training.scenes.load', side_effect=AssertionError):
+            self.assertEqual(worker.get(url + '/video').status_code, 404)
+        self.assertEqual(self.publish(key).status_code, 200)
+        public = worker.get(url).json()['body']
+        self.assertNotIn('scene_file', public)
+        self.assertTrue(public['scenes'])
+        (self.client.app.state.training.files / key / 'scenes.json').write_bytes(b'[]')
+        for suffix in ('checks', 'package'):
+            self.assertEqual(self.client.get(url + '/' + suffix).status_code, 422)
+        answers = [q['correct'] for q in course['body']['quiz']]
+        self.assertEqual(worker.post(url + '/results/quiz', json={'answers': answers}).status_code, 200)
+
+    def test_owner_and_inline_mismatch(self):
+        from scripts.migrate_scenes import migrate
+        from scripts.check_scenes import check
+        _, base, course = self.ready_course()
+        _, key, _ = self.ready_course()
+        training = self.client.app.state.training
+        repo = training.repo
+        body = repo.course(base)['body']
+        store = 'UPDATE courses SET body=? WHERE id=?'
+        repo.execute(store, (json.dumps(body), key))
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        self.assertIn(('invalid', key), list(check(training.files.parent)))
+        repo.execute(store, (json.dumps(course['body']), key))
+        self.assertEqual(migrate(repo, training.files), [key])
+        self.assertNotIn('scene_file', repo.course(key)['body'])
+        repo.execute('UPDATE courses SET manual=?, revision=revision+1 WHERE id=?',
+                     (repo.course(base)['manual'], key))
+        self.assertEqual(migrate(repo, training.files), [key])
+        repo.execute(store, (json.dumps(body), key))
+        self.assertEqual(self.client.get(f'/api/courses/{key}/video').status_code, 422)
+        repo.execute(store, (json.dumps(dict(body, scenes=[])), base))
+        self.assertRejected(base, 'video_missing', 'regenerate')
+
+    def test_pending_shared_asset_survives_and_corrupt_json_defers_cleanup(self):
+        import sqlite3
+        doc, base, _ = self.ready_course()
+        key = self.generate(doc, kind='quiz', base=base)
+        self.wait_for_course(key)
+        training = self.client.app.state.training
+        repo = training.repo
+        repo.execute('INSERT INTO media_cleanup VALUES (?,0)', (base,))
+        repo.execute('DELETE FROM courses WHERE id=?', (base,))
+        training.drain_cleanup()
+        self.assertTrue((training.files / base / 'scenes.json').is_file())
+        repo.execute('UPDATE courses SET body=? WHERE id=?', ('{bad', key))
+        training.drain_cleanup()
+        self.assertTrue((training.files / base / 'lesson.mp4').is_file())
+        with patch.object(repo, 'many', side_effect=sqlite3.OperationalError):
+            training.drain_cleanup()

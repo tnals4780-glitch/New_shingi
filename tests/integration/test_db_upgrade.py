@@ -24,7 +24,7 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': ''})
@@ -56,7 +56,7 @@ class AppliedNumbering(unittest.TestCase):
             build(path, files, version)
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': 'boss'})
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled, must_change FROM users WHERE username='boss'"),
                              {'directory_account_id': None, 'enabled': 1, 'must_change': 0})
@@ -84,7 +84,7 @@ class AppliedNumbering(unittest.TestCase):
                 with self.assertLogs(level='WARNING') as logs:
                     repo = Repository(path)
                 self.assertNotIn('example.com', str(logs.output))
-                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 10)
+                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 11)
                 self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
                 self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
                 self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
@@ -189,3 +189,44 @@ class MigrationSafety(unittest.TestCase):
                     self.assertEqual(db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
                     self.assertEqual(db.execute("SELECT email_key FROM users WHERE username='other'").fetchone(), (None,))
                     self.assertTrue(db.execute("SELECT 1 FROM sqlite_master WHERE name='users_unique_email'").fetchone())
+
+
+class SceneMigration(unittest.TestCase):
+    def test_v10_interrupted_shared_export(self):
+        import json
+        from scripts.migrate_scenes import migrate
+        from Back_end.app.training import scenes
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dbfile = root / 'training.sqlite'
+            build(dbfile, [p.name for p in sorted(MIGRATIONS.glob('*.sql'))[5:10]], 10)
+            asset = 'a' * 32
+            keys = [asset, 'b' * 32]
+            folder = root / asset
+            folder.mkdir()
+            (folder / 'lesson.mp4').write_bytes(b'stub')
+            body = dict(scenes=[dict(title='검사')], video_asset=asset)
+            with closing(sqlite3.connect(dbfile)) as db, db:
+                db.executemany("""INSERT INTO courses(id,manual,revision,status,created,body)
+                                  VALUES (?,'m',1,'review',1,?)""", [(k, json.dumps(body)) for k in keys])
+            repo = Repository(dbfile)
+            save = scenes.save
+
+            def interrupt(*args):
+                save(*args)
+                raise KeyboardInterrupt
+
+            with patch.object(scenes, 'save', interrupt), self.assertRaises(KeyboardInterrupt):
+                migrate(repo, root)
+            self.assertEqual(repo.course(asset)['body'], body)
+            repo = Repository(dbfile)
+            self.assertEqual(migrate(repo, root), [])
+            self.assertEqual(migrate(repo, root), [])
+            for key in keys:
+                result = repo.course(key)['body']
+                self.assertEqual(scenes.load(root, asset, result.pop('scene_file')), body['scenes'])
+                self.assertEqual(result, body)
+            (folder / 'scenes.json').write_bytes(b'[]')
+            self.assertEqual(migrate(repo, root), keys)
+            self.assertEqual(repo.one('PRAGMA integrity_check'), {'integrity_check': 'ok'})
+            self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])

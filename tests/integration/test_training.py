@@ -95,7 +95,7 @@ class TrainingFlow(unittest.TestCase):
         doc['outline'][0]['title'] = '검수한 색종이 준비'
         approved = self.approval(doc)
         saved = self.client.get(url + '/analysis.json').json()
-        with patch('Back_end.app.training.service.render_video', return_value='recorded'):
+        with patch('Back_end.app.training.service.render_video', side_effect=fake_render('recorded')):
             queued = self.client.post(url + '/generate')
             self.assertEqual(queued.status_code, 202, queued.text)
             course = self.wait_for_course(queued.json()['id'])
