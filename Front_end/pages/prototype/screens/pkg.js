@@ -8,6 +8,12 @@ let lesson = window.trainingPackage
 let courseGames = lesson ? [{title: '작업 순서 맞추기', bars: lesson.bars}] : LIVE ? [] : GAMES
 let courseQuiz = lesson ? lesson.quiz : LIVE ? [] : QUIZ
 
+// 보류로 빠진 단계 안내. 묶음(lesson.held)은 문구, 서버 강좌는 { id, title } 목록이다.
+function missingNote(held) {
+  const list = (held || []).map((h) => typeof h === 'string' ? h : `${h.id}단계 ${h.title}`)
+  return list.length ? `<div class="notice orange small missing">확인 중이라 빠진 내용 ${list.length}개: ${esc(list.join(', '))}</div>` : ''
+}
+
 function resetLesson() {
   lesson = null
   courseGames = []
@@ -33,7 +39,7 @@ async function listPublished() {
           const c = await Api.course(button.dataset.course)
           if (!box.isConnected) return
           const cards = c.body.cards
-          lesson = {id:c.id, title:c.process, version:c.version, cards}
+          lesson = {id:c.id, title:c.process, version:c.version, cards, held:c.body.held}
           courseGames = [{title:'작업 순서 맞추기', bars:cards.map(card=>card.title)}]
           courseQuiz = c.body.quiz.map(q=>({q:q.prompt, opts:q.choices}))
           pkgState = freshPkg()
@@ -108,7 +114,7 @@ Pages['/pkg'] = {
   render() {
     if (LIVE) return `${header()}<main class="page narrow"><h1>게시된 강좌</h1><div class="card form" id="published">불러오는 중…</div></main>`
     if (lesson) return `${pkgHeader('강좌 목록')}<main class="page worker">
-      <h1>${esc(lesson.title)}</h1><p>${esc(lesson.version)} · ${esc(lesson.date)}</p>
+      <h1>${esc(lesson.title)}</h1><p>${esc(lesson.version)} · ${esc(lesson.date)}</p>${missingNote(lesson.held)}
       <a class="btn primary big" href="#/pkg/pretest">사전 평가 후 교육 시작</a></main>`
     const done = COURSES.filter((c) => c.state === 'done').length
     const row = (c, i) => {
@@ -156,7 +162,7 @@ Pages['/pkg/video'] = {
   title: '교육 영상',
   render() {
     const s = pkgState
-    if (lesson) return `${pkgHeader('교육 영상')}<main class="page worker">${learnSteps(0)}
+    if (lesson) return `${pkgHeader('교육 영상')}<main class="page worker">${learnSteps(0)}${LIVE ? missingNote(lesson.held) : ''}
       <video id="player" controls playsinline width="100%" src="${LIVE ? Api.videoUrl(lesson.id) : 'lesson.mp4'}"></video>
       <button class="btn primary" id="next" ${s.watched?'':'disabled'}>미니게임으로</button></main>`
     const fill = s.watched ? 100 : 55
