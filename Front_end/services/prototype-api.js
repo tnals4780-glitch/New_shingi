@@ -24,7 +24,7 @@ const Api = {
     }
     if (!res.ok) {
       const err = new Error(typeof body.detail === 'string' ? body.detail : '요청을 처리하지 못했어요. 입력값을 확인해 주세요.')
-      err.status = res.status
+      Object.assign(err, { status: res.status, code: body.code, mismatches: body.mismatches })
       throw err
     }
     return body
@@ -42,6 +42,9 @@ const Api = {
   leave: (password) => Api.call('/me/leave', { method: 'POST', data: { password } }),
   manuals: () => Api.call('/manuals'),
   manual: (id) => Api.call('/manuals/' + encodeURIComponent(id)),
+  // 같은 매뉴얼 이름·판으로 올린 작업이 있는지 (올리기 전 안내)
+  same: (process, version) => Api.call(`/manuals/same?process=${encodeURIComponent(process)}&version=${encodeURIComponent(version)}`),
+  reviewLog: (id) => `/api/manuals/${encodeURIComponent(id)}/review-log.csv`,
   // 업로드는 보낸 양을 알 수 있게 XMLHttpRequest로 보낸다. onSent(0~1)
   upload: (form, onSent) => new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -64,8 +67,9 @@ const Api = {
   removeManual: (id) => Api.call('/manuals/' + encodeURIComponent(id), { method: 'DELETE' }),
   // 확인 중인 작업만 받기 전에 한 번 7일 연장. 응답은 GET /manuals/{id}와 같은 모양(expires·days_left·can_extend 포함).
   extend: (id) => Api.call('/manuals/' + encodeURIComponent(id) + '/extend', { method: 'POST' }),
-  review: (id, steps, revision, approve = false) =>
-    Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve } }),
+  // withoutHeld: 보류한 단계는 빼고 승인. 원문과 다른 값이 있으면 code가 source_mismatch인 오류와 mismatches 목록이 온다.
+  review: (id, steps, revision, approve = false, withoutHeld = false) =>
+    Api.call(`/manuals/${encodeURIComponent(id)}/review`, { method: 'PUT', data: { steps, revision, approve, without_held: withoutHeld } }),
   generate: (id, data) => Api.call(`/manuals/${encodeURIComponent(id)}/generate`, { method: 'POST', data }),
   courses: () => Api.call('/courses'),
   course: (id) => Api.call('/courses/' + encodeURIComponent(id)),
@@ -89,12 +93,26 @@ function issueType(text) {
 }
 
 // 매뉴얼 상태 → 홈 목록 표시
+// 대기 중·변환 중은 이어서 갈 화면이 없다(next 없음). 변환이 끝나면 확인 필요·검토 전·읽기 실패 중 하나가 된다.
 const MANUAL_STATUS = {
+  waiting: { label: '대기 중', tone: 'blue', wait: '대기 중…' },
+  converting: { label: '변환 중', tone: 'blue', wait: '변환 중…' },
   draft: { label: '검토 전', tone: 'yellow', next: '/review', btn: '이어서 하기' },
   needs_review: { label: '확인 필요', tone: 'yellow', next: '/review', btn: '이어서 하기' },
   approved: { label: '확인 완료', tone: 'green', next: '/preview', btn: '미리보기' },
   unreadable: { label: '읽기 실패', tone: 'red', next: '/upload', btn: '다시 올리기' },
 }
+
+// 대기 중이면 앞 순서까지 붙인 상태 이름
+function manualLabel(m) {
+  const label = (MANUAL_STATUS[m.status] || {}).label || m.status
+  return m.status === 'waiting' ? `${label} · ${m.ahead ? `앞 순서 ${m.ahead}개` : '다음 차례'}` : label
+}
+
+// 보류하면 다운로드가 막히는 수치 항목인지. 서버(Back_end/app/reviews/holds.py의 NUMERIC)와 같은 낱말을 쓴다.
+const NUMERIC_ITEM = /토크|규격|치수|길이|온도|압력|수치|단위|N·m|(?<![a-z])mm(?![a-z])|(?<![a-z])M\d/i
+const heldSteps = (outline) => outline.map((step, i) => ({ step, no: i + 1 })).filter(({ step }) => Object.keys(step.holds || {}).length)
+const numericHeld = (outline) => heldSteps(outline).some(({ step }) => Object.keys(step.holds).some((issue) => NUMERIC_ITEM.test(`${step.title} ${issue}`)))
 
 // 서버에 아직 API가 없어 가짜 데이터로 보여 주는 화면에 붙이는 안내
 function mockBanner(what) {

@@ -1,10 +1,13 @@
 import re
 import time
+from collections import Counter
 
 from Back_end.app.agents.review import MANUAL_REVIEW_PREFIX
 from Back_end.app.documents.analyze import form_steps
 from Back_end.app.documents.extract import InputError
 from Back_end.app.documents.analysis_files import approved_analysis_path, approved_payload, save_analysis
+from Back_end.app.reviews import log
+from Back_end.app.reviews.holds import held
 from database.db.training import dump
 
 MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·./* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
@@ -43,12 +46,22 @@ def same_units(value):
     return TORQUE_UNIT.sub(lambda m: m.group(1) + ' N·m', value)
 
 
+class SourceMismatch(InputError):
+    """원문에 없는 값. 담당자가 사유를 적고 확정하면(confirmed) 저장할 수 있다."""
+    code, action = 'source_mismatch', 'confirm'
+
+    def __init__(self, mismatches):
+        super().__init__(mismatches[0]['message'])
+        self.mismatches = mismatches
+
+
 def ground(steps, sections, assets):
     sources = {part['locator']: normalize(part['text']) for part in sections}
     names = {asset['name'] for asset in assets}
     by_step = {}
     form_torques = None
-    for step in steps:
+    mismatches = []
+    for number, step in enumerate(steps, 1):
         quote = normalize(step.quote)
         if quote not in sources.get(step.locator, ''):
             raise InputError('근거 문구가 지정한 원문 위치에 없습니다.')
@@ -56,13 +69,29 @@ def ground(steps, sections, assets):
             raise InputError('해당 지침서에 등록된 사진을 선택해 주세요.')
         if step.image and not step.image.endswith('.png'):
             raise InputError('사진 형식이 올바르지 않습니다.')
+        reasons = {same_units(normalize(value)): reason for value, reason in getattr(step, 'confirmed', {}).items()}
+        used, asked = {}, set(reasons)
+
+        def differs(value, message):
+            asked.add(value)
+            if value in reasons:
+                used[value] = reasons[value]
+            else:
+                mismatches.append({'step': number, 'title': step.title, 'value': value, 'message': message})
+
         # Normalize equivalent torque units for comparison while preserving the saved text.
         compared = same_units(quote)
         for field in ('part', 'tool', 'spec', 'condition', 'direction', 'caution'):
             value = normalize(getattr(step, field))
             if value and value not in quote and same_units(value) not in compared:
-                raise InputError(f'{step.title}: {field} 항목에 원문 근거가 없습니다.')
-        stated = {match.strip() for match in re.findall(MEASURE, same_units(normalize(step.title + ' ' + step.detail)))}
+                differs(same_units(value), f'{step.title}: {field} 항목에 원문 근거가 없습니다.')
+        text = same_units(normalize(step.title + ' ' + step.detail))
+        for value in asked:
+            # 이미 따로 묻거나 확정한 값은 글 안에서 다시 묻지 않는다. ("45 N·m로"의 45)
+            text, found = re.subn(rf'(?<![\d.,]){re.escape(value)}(?![A-Za-z\d]|[.,]\d)', ' ', text)
+            if found and value in reasons:
+                used[value] = reasons[value]
+        stated = {match.strip() for match in re.findall(MEASURE, text)}
         supported = {match.strip() for match in re.findall(MEASURE, compared)}
         if any(value.endswith('N·m') and value not in supported for value in stated):
             if form_torques is None:
@@ -71,8 +100,10 @@ def ground(steps, sections, assets):
             original, reading = form_torques.get(step.locator, ('', ''))
             if quote == original:
                 supported.add(reading)
-        if stated - supported:
-            raise InputError(f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
+        for value in sorted(stated - supported):
+            differs(value, f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
+        if reasons:
+            step.confirmed = used  # 값이 바뀌어 더 쓰지 않는 확정은 남기지 않는다.
         if NEGATION.search(quote) and not NEGATION.search(step.detail + ' ' + step.caution):
             step.issues.append('원문의 금지·부정 표현을 확인하세요.')
         if missing_torque_unit(quote) or missing_torque_unit(normalize(step.spec)):
@@ -81,6 +112,9 @@ def ground(steps, sections, assets):
         key = (normalize(step.title).casefold(), normalize(step.condition).casefold())
         if step.spec:
             by_step.setdefault(key, []).append(step)
+    if mismatches:
+        unique = {(row['step'], row['value']): row for row in reversed(mismatches)}
+        raise SourceMismatch(list(reversed(unique.values())))
     for group in by_step.values():
         if len({normalize(step.spec).casefold() for step in group}) > 1:
             for step in group:
@@ -90,17 +124,25 @@ def ground(steps, sections, assets):
     return [step.model_dump(mode='json') for step in steps]
 
 
-def review(repo, files, manual, body):
+def ai_flags(steps, only_held=False):
+    return Counter(issue for step in steps for issue in ((step.get('holds') or {}) if only_held else step['issues'])
+                   if issue.startswith(MANUAL_REVIEW_PREFIX))
+
+
+def review(repo, files, manual, body, username=''):
+    if manual['status'] in ('waiting', 'converting'):
+        raise InputError('아직 변환 중입니다. 변환이 끝난 뒤 확인해 주세요.')
     if manual['status'] == 'unreadable':
         raise InputError('읽을 수 있는 지침서를 다시 등록해 주세요.')
-    if body.approve and any(issue.startswith(MANUAL_REVIEW_PREFIX)
-                            for step in manual['outline'] for issue in step['issues']):
-        raise InputError('AI 검수 항목을 원문과 대조하고 확인을 저장한 뒤 승인해 주세요.')
     steps = ground(body.steps, manual['sections'], manual['assets'])
-    if body.approve and any(step['issues'] for step in steps):
+    # 보류한 채 빼고 승인하는 AI 검수 항목은 그대로 둔다. 없앤 항목은 먼저 저장해야 한다.
+    if body.approve and ai_flags(manual['outline']) - ai_flags(steps, only_held=body.without_held is True):
+        raise InputError('AI 검수 항목을 원문과 대조하고 확인을 저장한 뒤 승인해 주세요.')
+    if body.approve and any(issue not in step['holds'] or not body.without_held for step in steps for issue in step['issues']):
         raise InputError('확인 필요 항목을 해결한 뒤 승인할 수 있습니다.')
-    if body.approve and sum(step['ordered'] for step in steps) < 2:
-        raise InputError('순서가 확인된 단계를 2개 이상 지정해 주세요.')
+    if body.approve and sum(step['ordered'] and not held(step) for step in steps) < 2:
+        raise InputError('순서가 확인된 단계를 2개 이상 지정해 주세요.' if not any(map(held, steps)) else
+                         '보류한 단계를 빼면 순서가 확인된 단계가 2개보다 적어 교육 자료를 만들 수 없습니다. 보류한 항목을 확인해 주세요.')
     status = 'approved' if body.approve else 'needs_review' if any(s['issues'] for s in steps) else 'draft'
     reviewed = time.time() if body.approve else None
     revision = body.revision + 1
@@ -113,6 +155,7 @@ def review(repo, files, manual, body):
                              (dump(steps), status, '', reviewed, manual['id'], body.revision))
         if changed.rowcount != 1:
             raise InputError('다른 변경이 저장됐습니다. 화면을 새로고침해 주세요.')
+        log.record(db, manual['id'], revision, username, manual['outline'], steps, approve=body.approve)
         db.execute("UPDATE courses SET status='stale' WHERE manual=? AND status IN ('review','published','generating')", (manual['id'],))
         db.execute(
             "UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual=?",

@@ -17,6 +17,7 @@ class Repository:
         with self.connect() as db:
             # executescript starts its own transaction. Version and SQL commit together.
             version = db.execute('PRAGMA user_version').fetchone()[0]
+            version = self._bridge_directory_numbering(db, version)
             for migration in sorted(MIGRATIONS.glob('*.sql')):
                 number = int(migration.name.split('_', 1)[0])
                 if number > version:
@@ -25,6 +26,28 @@ class Repository:
                         f'\nPRAGMA user_version = {number};\nCOMMIT;'
                     )
             db.execute("UPDATE courses SET status='failed', error='서버가 재시작됐습니다. 다시 생성해 주세요.' WHERE status='generating'")
+            db.execute('''UPDATE manuals SET status='unreadable', error='변환하던 중 서버가 재시작됐습니다. 다시 올려 주세요.'
+                          WHERE status='converting' ''')
+
+    @staticmethod
+    def _bridge_directory_numbering(db, version):
+        """사원 디렉터리 변경이 006·007이던 브랜치 DB를 지금 번호(006 검수 기록, 007·008 디렉터리)로 맞춘다.
+
+        그 DB는 users.directory_account_id가 있지만 manuals.owner(006_review_log)가 없다.
+        빠진 006을 적용하고 번호를 하나 올린다(6→7, 7→8). 나머지는 평소처럼 이어서 적용한다.
+        """
+        if version not in (6, 7):
+            return version
+        users = {row[1] for row in db.execute('PRAGMA table_info(users)')}
+        manuals = {row[1] for row in db.execute('PRAGMA table_info(manuals)')}
+        if 'directory_account_id' not in users or 'owner' in manuals:
+            return version
+        version += 1
+        db.executescript(
+            'BEGIN IMMEDIATE;\n' + (MIGRATIONS / '006_review_log.sql').read_text(encoding='utf-8') +
+            f'\nPRAGMA user_version = {version};\nCOMMIT;'
+        )
+        return version
 
     @contextmanager
     def connect(self, write=False):
@@ -59,16 +82,17 @@ class Repository:
     def manual(self, key):
         return self.one('SELECT * FROM manuals WHERE id=?', (key,), ('sections', 'outline', 'assets'))
 
-    def search_manuals(self, query):
+    def search_manuals(self, query, owner=None):
+        # owner를 주면 그 관리자가 올린 지침서(와 올린 사람 기록이 없는 예전 자료)만 찾는다.
         # Label-only catalog for educators. Source files and extracted values stay private.
         documents = self.many('''
             SELECT m.id, m.process, m.version, m.outline, c.id AS course
             FROM manuals m LEFT JOIN courses c ON c.manual=m.id AND c.status='published'
-            WHERE m.status='approved' AND NOT EXISTS (
+            WHERE m.status='approved' AND (? IS NULL OR m.owner IN (?, '')) AND NOT EXISTS (
                 SELECT 1 FROM manuals next WHERE next.family=m.family
                     AND next.created>m.created AND next.status='approved'
             ) ORDER BY m.created DESC
-        ''', keys=('outline',))
+        ''', (owner, owner), keys=('outline',))
         rows = []
         for document in documents:
             titles = [step['title'] for step in document.pop('outline')]
@@ -77,7 +101,7 @@ class Repository:
         return rows
 
     def course(self, key):
-        return self.one('''SELECT c.*, m.process, m.version, m.family, m.reviewed, m.mode
+        return self.one('''SELECT c.*, m.process, m.version, m.family, m.reviewed, m.mode, m.owner
                            FROM courses c JOIN manuals m ON m.id=c.manual WHERE c.id=?''', (key,), ('body',))
 
     def execute(self, sql, args=()):
