@@ -49,6 +49,7 @@ def create_app():
         assets = directory / 'media'
         assets.mkdir(exist_ok=True, mode=0o700)
         repo = Repository(directory / 'training.sqlite')
+        repo.recover_interrupted_jobs()
         with repo.connect(write=True) as db:
             admin = db.execute("SELECT email FROM users WHERE username='admin'").fetchone()
             if not admin:
