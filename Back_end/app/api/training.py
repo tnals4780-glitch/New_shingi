@@ -614,7 +614,7 @@ MODEL_ERRORS = {
 @routes.post('/manuals/{key}/questions')
 def ask_manual(key: str, payload: ManualQuestion, user=Depends(admin), training=Depends(service)):
     # 이 지침서에 저장된 원문(sections)과 분석 단계(outline)만 검색한다. 답은 원문 인용뿐이다.
-    document = require_manual(training, key)
+    document = require_manual(training, key, user)
     if training.model is None:
         raise HTTPException(409, '로컬 모델이 설정되지 않아 질문할 수 없습니다. (demo 모드)')
     if safe_suffix(document['filename']) != '.pdf':
