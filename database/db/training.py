@@ -1,3 +1,4 @@
+from collections import Counter
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ from pathlib import Path
 MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
 
 
-LATEST_VERSION = 9
+LATEST_VERSION = 10
 
 
 def migration_files():
@@ -51,46 +52,44 @@ def normalize_email(value):
     return value.strip().lower()
 
 
-def register_email(db):
-    db.create_function('wisync_email', 1, normalize_email, deterministic=True)
-
-
 def email_owners(db, email):
-    return db.execute('''SELECT username, email, enabled, digest FROM users
-                         WHERE wisync_email(email) <> '' AND wisync_email(email)=? LIMIT 2''',
-                      (normalize_email(email),)).fetchall()
+    key = normalize_email(email)
+    if not key:
+        return []
+    owners = db.execute('''SELECT username, email, enabled, digest FROM users
+                           WHERE email_key=? LIMIT 2''', (key,)).fetchall()
+    # 외부 도구가 직전에 추가하거나 변경한 주소는 재기동 전에도 검사한다.
+    if len(owners) < 2:
+        for row in db.execute('''SELECT username, email, enabled, digest FROM users
+                                 WHERE email_key IS NULL AND email <> '' '''):
+            if normalize_email(row['email']) == key:
+                owners.append(row)
+                if len(owners) == 2:
+                    break
+    return owners
 
 
-def apply_indexes(db, path):
-    parts = path.read_text(encoding='utf-8').split('-- optional: users_unique_email')
-    if len(parts) != 2 or not all(part.strip() for part in parts):
-        raise RuntimeError('009_email.sql의 선택 인덱스 구분 주석과 SQL을 확인하세요.')
-    regular, unique = parts
-    # 기존 009 파일은 보존하고 선택 인덱스의 키와 조건만 같은 함수로 바꾼다.
-    legacy = "ON users(lower(trim(email))) WHERE trim(email) <> ''"
-    if unique.count(legacy) != 1:
-        raise RuntimeError('009_email.sql의 이메일 인덱스 정의를 확인하세요.')
-    unique = unique.replace(legacy, "ON users(wisync_email(email)) WHERE wisync_email(email) <> ''")
-    # 초기 v9에서 누락된 조회 인덱스도 복구한다.
-    apply_sql(db, regular)
-    indexes = dict(db.execute('''SELECT name, sql FROM sqlite_master
-        WHERE type='index' AND name IN ('users_unique_email','users_unique_email_unicode')'''))
-    if any('wisync_email(' in sql for sql in indexes.values()):
+def refresh_email_keys(db):
+    indexed = db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='users_unique_email'").fetchone()
+    if indexed and not db.execute("SELECT 1 FROM users WHERE email_key IS NULL AND email<>'' LIMIT 1").fetchone():
         return
-    if 'users_unique_email' in indexes:
-        # 이전 v9의 lower(trim()) 인덱스를 보존한다.
-        unique = unique.replace('users_unique_email', 'users_unique_email_unicode')
-    duplicates = db.execute('''SELECT count(*) FROM (
-        SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
-        GROUP BY wisync_email(email) HAVING count(*) > 1)''').fetchone()[0]
+    rows = [(normalize_email(email) or None, rowid, current) for rowid, email, current in
+            db.execute('SELECT rowid, email, email_key FROM users')]
+    counts = Counter(key for key, _, _ in rows if key)
+    duplicates = {key for key, count in counts.items() if count > 1}
+    if duplicates and indexed:
+        db.execute('DROP INDEX users_unique_email')
+    db.executemany('UPDATE users SET email_key=? WHERE rowid=?',
+                   [(key, rowid) for key, rowid, current in rows if key != current])
     if duplicates:
-        logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', duplicates)
+        logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', len(duplicates))
         db.execute('''UPDATE password_resets SET used=? WHERE used IS NULL AND username IN (
-            SELECT username FROM users WHERE wisync_email(email) IN (
-                SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
-                GROUP BY wisync_email(email) HAVING count(*) > 1))''', (time.time(),))
+            SELECT username FROM users WHERE email_key IN (
+                SELECT email_key FROM users WHERE email_key IS NOT NULL
+                GROUP BY email_key HAVING count(*) > 1))''', (time.time(),))
     else:
-        db.execute(unique)
+        db.execute('''CREATE UNIQUE INDEX IF NOT EXISTS users_unique_email
+                      ON users(email_key) WHERE email_key IS NOT NULL''')
 
 
 class Repository:
@@ -103,10 +102,10 @@ class Repository:
                 raise RuntimeError(f'지원하지 않는 SQLite 버전: {version}')
             version = self._bridge_directory_numbering(db, version)
             for number, migration in enumerate(files, 1):
-                if number == 9:
-                    apply_indexes(db, migration)
-                elif number > version:
+                # 초기 개발판 v9에는 조회 인덱스가 누락된 경우가 있다.
+                if number > version or number == version == 9:
                     apply_sql(db, migration.read_text(encoding='utf-8'))
+            refresh_email_keys(db)
             if version != LATEST_VERSION:
                 db.execute(f'PRAGMA user_version = {LATEST_VERSION}')
 
@@ -136,7 +135,6 @@ class Repository:
     @contextmanager
     def connect(self, write=False):
         db = sqlite3.connect(self.path, timeout=10)
-        register_email(db)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys = ON')
         try:
