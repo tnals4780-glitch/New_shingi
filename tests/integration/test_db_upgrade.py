@@ -22,7 +22,7 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 6)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 7)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
             self.assertEqual(upgraded.one('SELECT revision FROM approved_snapshots')['revision'], 2)
