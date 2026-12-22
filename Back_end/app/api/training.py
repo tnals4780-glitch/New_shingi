@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
-from database.db.training import dump, email_owners, invalidate_resets, normalize_email
+from database.db.training import REQUEST_COLUMNS, RESULT_COLUMNS, dump, email_owners, invalidate_resets, normalize_email
 from Back_end.app.training.package import package
 from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, begin as queue_manual, upload as register_manual
@@ -190,7 +190,8 @@ def login(payload: Login, request: Request, response: Response, training=Depends
     sessions.check_lock(ip)
     sessions.check_rate(ip)
     tries = sessions.count_try(ip)
-    user = training.repo.one('SELECT * FROM users WHERE username=?', (payload.username,))
+    user = training.repo.one('''SELECT username, digest, role, enabled, must_change, session_version
+                                FROM users WHERE username=?''', (payload.username,))
     valid = password_matches(payload.password, user['digest'] if user and user['digest'] != '!' else sessions.dummy_digest)
     if not user or user['digest'] == '!' or not user['enabled'] or not valid:
         if tries >= MAX_FAILURES:
@@ -363,7 +364,7 @@ def leave(payload: PasswordCheck, request: Request, response: Response, user=Dep
                       (user[0],)).fetchone():
             raise HTTPException(409, '사원 계정은 탈퇴할 수 없습니다. 운영자에게 문의하세요.')
         db.execute('DELETE FROM results WHERE username=?', (user[0],))
-        db.execute('DELETE FROM publication_requests WHERE requester=?', (user[0],))
+        db.execute('DELETE FROM publication_requests WHERE requester_username=?', (user[0],))
         db.execute('DELETE FROM users WHERE username=?', (user[0],))
     request.app.state.sessions.close_user(user[0])
     response.delete_cookie(COOKIE, httponly=True, samesite='strict', secure=os.getenv('WISYNC_SECURE_COOKIE') == '1')
@@ -393,8 +394,8 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
 
 @routes.get('/manuals')
 def manuals(user=Depends(admin), training=Depends(service)):
-    rows = training.repo.many('''SELECT id, family, process, version, filename, status, mode, created, revision_date,
-                                 kept_from, downloaded, extended, error FROM manuals WHERE owner IN (?, '')
+    rows = training.repo.many('''SELECT manual_id AS id, family, process, version, filename, status, mode, created,
+                                 revision_date, kept_from, downloaded, extended, error FROM manuals WHERE owner_username IN (?, '')
                                  ORDER BY created DESC''', (user[0],))
     ahead = waiting_line(training) if any(row['status'] == 'waiting' for row in rows) else []
     return [{**row, **retention.describe(row), **line_place(row, ahead)} for row in rows]
@@ -417,8 +418,9 @@ def same_text(value):
 @routes.get('/manuals/same')
 def same_manual(process: str, version: str, user=Depends(admin), training=Depends(service)):
     """올리기 전에 같은 매뉴얼 이름·판 작업이 이미 있는지 알려 준다. 읽기에 실패한 작업은 이어서 할 수 없어 뺀다."""
-    rows = training.repo.many('''SELECT id, process, version, status, created, outline, kept_from, downloaded, extended
-                                 FROM manuals WHERE owner IN (?, '') AND status<>'unreadable' ORDER BY created DESC''',
+    rows = training.repo.many('''SELECT manual_id AS id, process, version, status, created, outline, kept_from, downloaded,
+                                 extended FROM manuals WHERE owner_username IN (?, '') AND status<>'unreadable'
+                                 ORDER BY created DESC''',
                               (user[0],), ('outline',))
     wanted = same_text(process[:100]), same_text(version[:60])
     return [{**{key: value for key, value in row.items() if key != 'outline'}, **retention.describe(row),
@@ -562,13 +564,13 @@ def add_photo(key: str, file: UploadFile = File(), user=Depends(admin), training
         raise InputError('16 MB 이하의 PNG·JPEG 사진을 선택해 주세요.') from exc
     asset = {'name': f'{uuid4().hex}.png', 'locator': '담당자 등록 사진'}
     with training.repo.connect(write=True) as db:
-        current = training.repo.decode(db.execute('SELECT assets, status FROM manuals WHERE id=?', (key,)).fetchone(), ('assets',))
+        current = training.repo.decode(db.execute('SELECT assets, status FROM manuals WHERE manual_id=?', (key,)).fetchone(), ('assets',))
         if current['status'] in ('unreadable', 'waiting', 'converting') or sum(a['locator'] == '담당자 등록 사진' for a in current['assets']) >= 48:
             raise InputError('요청한 지침서에 사진을 더 등록할 수 없습니다.')
         folder = training.files / key
         folder.mkdir(exist_ok=True)
         (folder / asset['name']).write_bytes(result.getvalue())
-        db.execute('UPDATE manuals SET assets=? WHERE id=?', (dump(current['assets']+[asset]), key))
+        db.execute('UPDATE manuals SET assets=? WHERE manual_id=?', (dump(current['assets']+[asset]), key))
     return asset
 
 
@@ -607,10 +609,10 @@ def generate(key: str, payload: Generate | None = None, user=Depends(admin), tra
 
 @routes.get('/courses')
 def courses(user=Depends(identity), training=Depends(service)):
-    condition, args = ("WHERE m.owner IN (?, '')", (user[0],)) if user[1] == 'admin' else ("WHERE c.status='published'", ())
-    return training.repo.many(f'''SELECT c.id,c.status,c.manual,c.created,c.generated,c.published,
+    condition, args = ("WHERE m.owner_username IN (?, '')", (user[0],)) if user[1] == 'admin' else ("WHERE c.status='published'", ())
+    return training.repo.many(f'''SELECT c.course_id AS id,c.status,c.manual_id AS manual,c.created,c.generated,c.published,
                                   m.process,m.version,m.mode,m.created AS registered,m.reviewed
-                                  FROM courses c JOIN manuals m ON m.id=c.manual {condition} ORDER BY c.created DESC''', args)
+                                  FROM courses c JOIN manuals m ON m.manual_id=c.manual_id {condition} ORDER BY c.created DESC''', args)
 
 
 @routes.get('/courses/{key}')
@@ -702,9 +704,9 @@ def submit(key: str, kind: str, payload: Answers, user=Depends(identity), traini
 
 @routes.get('/results')
 def results(user=Depends(identity), training=Depends(service)):
-    condition, args = ("WHERE m.owner IN (?, '')" if user[1] == 'admin' else 'WHERE r.username=?'), (user[0],)
-    return training.repo.many(f'''SELECT r.*,m.process,m.version FROM results r
-                                   JOIN courses c ON c.id=r.course JOIN manuals m ON m.id=c.manual
+    condition, args = ("WHERE m.owner_username IN (?, '')" if user[1] == 'admin' else 'WHERE r.username=?'), (user[0],)
+    return training.repo.many(f'''SELECT {RESULT_COLUMNS.format('r')},m.process,m.version FROM results r
+                                   JOIN courses c ON c.course_id=r.course_id JOIN manuals m ON m.manual_id=c.manual_id
                                    {condition} ORDER BY r.created DESC LIMIT 100''', args, ('details',))
 
 
@@ -726,7 +728,7 @@ def request_publication(manual: str, user=Depends(identity), training=Depends(se
 def publication_requests(user=Depends(identity), training=Depends(service)):
     if user[1] not in {'admin', 'educator'}:
         raise HTTPException(403, '교육 담당자 권한이 필요합니다.')
-    condition, args = ("WHERE m.owner IN (?, '')" if user[1] == 'admin' else 'WHERE r.requester=?'), (user[0],)
-    return training.repo.many(f"""SELECT r.*,m.process,m.version FROM publication_requests r
-                                  JOIN manuals m ON m.id=r.manual {condition}
+    condition, args = ("WHERE m.owner_username IN (?, '')" if user[1] == 'admin' else 'WHERE r.requester_username=?'), (user[0],)
+    return training.repo.many(f"""SELECT {REQUEST_COLUMNS.format('r')},m.process,m.version FROM publication_requests r
+                                  JOIN manuals m ON m.manual_id=r.manual_id {condition}
                                   ORDER BY r.created DESC LIMIT 100""", args)

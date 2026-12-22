@@ -363,7 +363,7 @@ class TrainingFlow(unittest.TestCase):
         manual = self.approval(self.fixture())['id']
         repo = self.client.app.state.training.repo
         with repo.connect(write=True) as db:
-            db.execute("INSERT INTO courses(id, manual, revision, status, created) VALUES('busy', ?, 1, 'generating', 0)", (manual,))
+            db.execute("INSERT INTO courses(course_id, manual_id, revision, status, created) VALUES('busy', ?, 1, 'generating', 0)", (manual,))
         reply = self.client.delete(f'/api/manuals/{manual}')
         self.assertEqual(reply.status_code, 409)
         self.assertIn('생성', reply.json()['detail'])

@@ -1,0 +1,696 @@
+{
+ "POST /manuals/sample": {
+  "id": "str",
+  "family": "str",
+  "version": "str",
+  "process": "str",
+  "filename": "str",
+  "sections": [
+   {
+    "locator": "str",
+    "text": "str"
+   }
+  ],
+  "outline": [
+   {
+    "title": "str",
+    "detail": "str",
+    "part": "str",
+    "tool": "str",
+    "spec": "str",
+    "condition": "str",
+    "caution": "str",
+    "direction": "str",
+    "locator": "str",
+    "quote": "str",
+    "ordered": "bool",
+    "holds": {},
+    "issues": [],
+    "image": "str",
+    "roi": "null"
+   }
+  ],
+  "assets": [],
+  "status": "str",
+  "mode": "str",
+  "revision": "number",
+  "error": "str",
+  "created": "number",
+  "reviewed": "null",
+  "revision_date": "null",
+  "kept_from": "null",
+  "downloaded": "null",
+  "extended": "number",
+  "warned": "null",
+  "owner": "str",
+  "analysis_available": "bool",
+  "expires": "number",
+  "days_left": "number",
+  "can_extend": "bool",
+  "auto_delete": "bool"
+ },
+ "GET /manuals": [
+  {
+   "id": "str",
+   "family": "str",
+   "process": "str",
+   "version": "str",
+   "filename": "str",
+   "status": "str",
+   "mode": "str",
+   "created": "number",
+   "revision_date": "null",
+   "kept_from": "null",
+   "downloaded": "null",
+   "extended": "number",
+   "error": "str",
+   "expires": "number",
+   "days_left": "number",
+   "can_extend": "bool",
+   "auto_delete": "bool"
+  }
+ ],
+ "GET /manuals/same": [
+  {
+   "id": "str",
+   "process": "str",
+   "version": "str",
+   "status": "str",
+   "created": "number",
+   "kept_from": "null",
+   "downloaded": "null",
+   "extended": "number",
+   "expires": "number",
+   "days_left": "number",
+   "can_extend": "bool",
+   "auto_delete": "bool",
+   "issues": "number"
+  }
+ ],
+ "GET /manuals/{key} draft": {
+  "id": "str",
+  "family": "str",
+  "version": "str",
+  "process": "str",
+  "filename": "str",
+  "sections": [
+   {
+    "locator": "str",
+    "text": "str"
+   }
+  ],
+  "outline": [
+   {
+    "title": "str",
+    "detail": "str",
+    "part": "str",
+    "tool": "str",
+    "spec": "str",
+    "condition": "str",
+    "caution": "str",
+    "direction": "str",
+    "locator": "str",
+    "quote": "str",
+    "ordered": "bool",
+    "holds": {},
+    "issues": [],
+    "image": "str",
+    "roi": "null"
+   }
+  ],
+  "assets": [],
+  "status": "str",
+  "mode": "str",
+  "revision": "number",
+  "error": "str",
+  "created": "number",
+  "reviewed": "null",
+  "revision_date": "null",
+  "kept_from": "null",
+  "downloaded": "null",
+  "extended": "number",
+  "warned": "null",
+  "owner": "str",
+  "analysis_available": "bool",
+  "expires": "number",
+  "days_left": "number",
+  "can_extend": "bool",
+  "auto_delete": "bool"
+ },
+ "POST /manuals/{key}/extend": {
+  "id": "str",
+  "family": "str",
+  "version": "str",
+  "process": "str",
+  "filename": "str",
+  "sections": [
+   {
+    "locator": "str",
+    "text": "str"
+   }
+  ],
+  "outline": [
+   {
+    "title": "str",
+    "detail": "str",
+    "part": "str",
+    "tool": "str",
+    "spec": "str",
+    "condition": "str",
+    "caution": "str",
+    "direction": "str",
+    "locator": "str",
+    "quote": "str",
+    "ordered": "bool",
+    "holds": {},
+    "issues": [],
+    "image": "str",
+    "roi": "null"
+   }
+  ],
+  "assets": [],
+  "status": "str",
+  "mode": "str",
+  "revision": "number",
+  "error": "str",
+  "created": "number",
+  "reviewed": "null",
+  "revision_date": "null",
+  "kept_from": "null",
+  "downloaded": "null",
+  "extended": "number",
+  "warned": "null",
+  "owner": "str",
+  "analysis_available": "bool",
+  "expires": "number",
+  "days_left": "number",
+  "can_extend": "bool",
+  "auto_delete": "bool"
+ },
+ "PUT /manuals/{key}/review": {
+  "id": "str",
+  "family": "str",
+  "version": "str",
+  "process": "str",
+  "filename": "str",
+  "sections": [
+   {
+    "locator": "str",
+    "text": "str"
+   }
+  ],
+  "outline": [
+   {
+    "title": "str",
+    "detail": "str",
+    "part": "str",
+    "tool": "str",
+    "spec": "str",
+    "condition": "str",
+    "caution": "str",
+    "direction": "str",
+    "locator": "str",
+    "quote": "str",
+    "ordered": "bool",
+    "holds": {},
+    "issues": [],
+    "image": "str",
+    "roi": "null"
+   }
+  ],
+  "assets": [],
+  "status": "str",
+  "mode": "str",
+  "revision": "number",
+  "error": "str",
+  "created": "number",
+  "reviewed": "number",
+  "revision_date": "null",
+  "kept_from": "null",
+  "downloaded": "null",
+  "extended": "number",
+  "warned": "null",
+  "owner": "str",
+  "analysis_available": "bool",
+  "expires": "number",
+  "days_left": "number",
+  "can_extend": "bool",
+  "auto_delete": "bool"
+ },
+ "GET /manuals/{key}/review-log": [
+  {
+   "revision": "number",
+   "created": "number",
+   "username": "str",
+   "action": "str",
+   "step": "null",
+   "title": "str",
+   "item": "str",
+   "old_value": "str",
+   "new_value": "str",
+   "reason": "str",
+   "locator": "str"
+  }
+ ],
+ "GET /manuals/{key}/review-log.csv header": [
+  "일시",
+  "사람",
+  "한 일",
+  "단계",
+  "작업",
+  "확인 항목",
+  "이전 값",
+  "고른 값",
+  "사유",
+  "원문 위치"
+ ],
+ "GET /catalog educator": [
+  {
+   "id": "str",
+   "process": "str",
+   "version": "str",
+   "course": "null",
+   "titles": [
+    "str"
+   ]
+  }
+ ],
+ "POST /publication-requests/{manual}": {
+  "id": "str",
+  "manual": "str",
+  "revision": "number",
+  "requester": "str",
+  "status": "str",
+  "created": "number",
+  "course": "null"
+ },
+ "POST /manuals/{key}/generate": {
+  "id": "str"
+ },
+ "GET /courses/{key} admin review": {
+  "id": "str",
+  "manual": "str",
+  "revision": "number",
+  "status": "str",
+  "body": {
+   "schema_version": "number",
+   "document_version": "str",
+   "outline_revision": "number",
+   "mode": "str",
+   "items": {
+    "video": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    },
+    "quiz": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    },
+    "game": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    }
+   },
+   "study_steps": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str",
+     "locator": "str"
+    }
+   ],
+   "held": [],
+   "format": "str",
+   "voice": "str",
+   "video_asset": "str",
+   "quiz": [
+    {
+     "prompt": "str",
+     "choices": [
+      "str"
+     ],
+     "correct": "number",
+     "explanation": "str",
+     "step": "number",
+     "locator": "str"
+    }
+   ],
+   "cards": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str"
+    }
+   ],
+   "order": [
+    "number"
+   ],
+   "scenes": [
+    {
+     "title": "str",
+     "detail": "str",
+     "part": "str",
+     "tool": "str",
+     "spec": "str",
+     "condition": "str",
+     "caution": "str",
+     "direction": "str",
+     "locator": "str",
+     "quote": "str",
+     "ordered": "bool",
+     "holds": {},
+     "issues": [],
+     "image": "str",
+     "roi": "null",
+     "id": "number"
+    }
+   ]
+  },
+  "error": "str",
+  "created": "number",
+  "generated": "number",
+  "published": "null",
+  "process": "str",
+  "version": "str",
+  "family": "str",
+  "reviewed": "number",
+  "mode": "str",
+  "owner": "str"
+ },
+ "GET /courses/{key}/checks": {
+  "confirmed": [],
+  "held": [],
+  "passed": "bool",
+  "checks": [
+   {
+    "id": "str",
+    "label": "str",
+    "ok": "bool",
+    "detail": "str"
+   }
+  ],
+  "video_seconds": "null",
+  "scenes": "number"
+ },
+ "POST /courses/{key}/publish": {
+  "ok": "bool"
+ },
+ "GET /courses admin": [
+  {
+   "id": "str",
+   "status": "str",
+   "manual": "str",
+   "created": "number",
+   "generated": "number",
+   "published": "number",
+   "process": "str",
+   "version": "str",
+   "mode": "str",
+   "registered": "number",
+   "reviewed": "number"
+  }
+ ],
+ "GET /courses learner": [
+  {
+   "id": "str",
+   "status": "str",
+   "manual": "str",
+   "created": "number",
+   "generated": "number",
+   "published": "number",
+   "process": "str",
+   "version": "str",
+   "mode": "str",
+   "registered": "number",
+   "reviewed": "number"
+  }
+ ],
+ "GET /courses/{key} admin published": {
+  "id": "str",
+  "manual": "str",
+  "revision": "number",
+  "status": "str",
+  "body": {
+   "schema_version": "number",
+   "document_version": "str",
+   "outline_revision": "number",
+   "mode": "str",
+   "items": {
+    "video": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    },
+    "quiz": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    },
+    "game": {
+     "status": "str",
+     "step_ids": [
+      "number"
+     ],
+     "generator": "str",
+     "prompt": "str"
+    }
+   },
+   "study_steps": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str",
+     "locator": "str"
+    }
+   ],
+   "held": [],
+   "format": "str",
+   "voice": "str",
+   "video_asset": "str",
+   "quiz": [
+    {
+     "prompt": "str",
+     "choices": [
+      "str"
+     ],
+     "correct": "number",
+     "explanation": "str",
+     "step": "number",
+     "locator": "str"
+    }
+   ],
+   "cards": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str"
+    }
+   ],
+   "order": [
+    "number"
+   ],
+   "scenes": [
+    {
+     "title": "str",
+     "detail": "str",
+     "part": "str",
+     "tool": "str",
+     "spec": "str",
+     "condition": "str",
+     "caution": "str",
+     "direction": "str",
+     "locator": "str",
+     "quote": "str",
+     "ordered": "bool",
+     "holds": {},
+     "issues": [],
+     "image": "str",
+     "roi": "null",
+     "id": "number"
+    }
+   ]
+  },
+  "error": "str",
+  "created": "number",
+  "generated": "number",
+  "published": "number",
+  "process": "str",
+  "version": "str",
+  "family": "str",
+  "reviewed": "number",
+  "mode": "str",
+  "owner": "str"
+ },
+ "GET /courses/{key} learner": {
+  "id": "str",
+  "process": "str",
+  "version": "str",
+  "status": "str",
+  "mode": "str",
+  "body": {
+   "format": "str",
+   "voice": "str",
+   "scenes": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str",
+     "locator": "str"
+    }
+   ],
+   "study_steps": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str",
+     "locator": "str"
+    }
+   ],
+   "quiz": [
+    {
+     "prompt": "str",
+     "choices": [
+      "str"
+     ]
+    }
+   ],
+   "cards": [
+    {
+     "id": "number",
+     "title": "str",
+     "detail": "str"
+    }
+   ],
+   "held": []
+  }
+ },
+ "POST /courses/{key}/results/quiz": {
+  "score": "number",
+  "total": "number",
+  "details": [
+   {
+    "step": "number",
+    "correct": "bool",
+    "answer": "number",
+    "expected": "str",
+    "explanation": "str",
+    "locator": "str"
+   }
+  ]
+ },
+ "GET /results admin": [
+  {
+   "id": "number",
+   "username": "str",
+   "course": "str",
+   "kind": "str",
+   "score": "number",
+   "total": "number",
+   "details": [
+    {
+     "step": "number",
+     "correct": "bool",
+     "answer": "number",
+     "expected": "str",
+     "explanation": "str",
+     "locator": "str"
+    }
+   ],
+   "created": "number",
+   "process": "str",
+   "version": "str"
+  }
+ ],
+ "GET /results learner": [
+  {
+   "id": "number",
+   "username": "str",
+   "course": "str",
+   "kind": "str",
+   "score": "number",
+   "total": "number",
+   "details": [
+    {
+     "step": "number",
+     "correct": "bool",
+     "answer": "number",
+     "expected": "str",
+     "explanation": "str",
+     "locator": "str"
+    }
+   ],
+   "created": "number",
+   "process": "str",
+   "version": "str"
+  }
+ ],
+ "GET /publication-requests educator": [
+  {
+   "id": "str",
+   "manual": "str",
+   "revision": "number",
+   "requester": "str",
+   "status": "str",
+   "created": "number",
+   "course": "str",
+   "process": "str",
+   "version": "str"
+  }
+ ],
+ "GET /publication-requests admin": [
+  {
+   "id": "str",
+   "manual": "str",
+   "revision": "number",
+   "requester": "str",
+   "status": "str",
+   "created": "number",
+   "course": "str",
+   "process": "str",
+   "version": "str"
+  }
+ ],
+ "GET /catalog after publish": [
+  {
+   "id": "str",
+   "process": "str",
+   "version": "str",
+   "course": "str",
+   "titles": [
+    "str"
+   ]
+  }
+ ],
+ "GET /courses/{key}/package csv headers": {
+  "검수기록.csv": [
+   "일시",
+   "사람",
+   "한 일",
+   "단계",
+   "작업",
+   "확인 항목",
+   "이전 값",
+   "고른 값",
+   "사유",
+   "원문 위치"
+  ]
+ }
+}

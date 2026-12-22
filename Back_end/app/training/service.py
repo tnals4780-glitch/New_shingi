@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from Back_end.app.documents.extract import InputError
 from Back_end.app.documents.analysis_files import load_approved_analysis
-from database.db.training import dump
+from database.db.training import REQUEST_COLUMNS, dump
 from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
@@ -71,8 +71,8 @@ def approved_outline(db, manual_id, revision):
     """게시 직전, 같은 트랜잭션에서 승인본이 현재 지침서 단계와 같고 원문 근거 검사를 다시 통과하는지 확인한다."""
     row = db.execute(
         """SELECT s.outline, m.outline AS current_outline, m.sections, m.assets
-           FROM approved_snapshots s JOIN manuals m ON m.id=s.manual AND m.revision=s.revision
-           WHERE s.manual=? AND s.revision=? AND m.status='approved'""",
+           FROM approved_snapshots s JOIN manuals m ON m.manual_id=s.manual_id AND m.revision=s.revision
+           WHERE s.manual_id=? AND s.revision=? AND m.status='approved'""",
         (manual_id, revision)).fetchone()
     if not row:
         raise PublishError('approval_missing', '현재 리비전의 승인 기록이 없습니다. 내용 확인을 다시 승인한 뒤 새로 만들어 주세요.',
@@ -161,11 +161,11 @@ class Training:
                 self.notify_review(manual_id)
         except Exception:
             LOGGER.exception('지침서 변환 중 오류')
-            self.repo.execute("UPDATE manuals SET status='unreadable', error=? WHERE id=? AND status='converting'",
+            self.repo.execute("UPDATE manuals SET status='unreadable', error=? WHERE manual_id=? AND status='converting'",
                               ('변환하는 중에 문제가 생겼습니다. 다시 올려 주세요.', manual_id))
 
     def resume_waiting(self):
-        for row in self.repo.many("SELECT id FROM manuals WHERE status='waiting' ORDER BY created"):
+        for row in self.repo.many("SELECT manual_id AS id FROM manuals WHERE status='waiting' ORDER BY created"):
             self.convert_later(row['id'])
 
     def notify_review(self, manual_id):
@@ -186,8 +186,8 @@ class Training:
             key = row['asset']
             try:
                 with self.repo.connect(write=True) as db:
-                    if db.execute("""SELECT 1 FROM courses WHERE id=? OR json_extract(body,'$.video_asset')=?
-                                     UNION ALL SELECT 1 FROM manuals WHERE id=?""", (key, key, key)).fetchone():
+                    if db.execute("""SELECT 1 FROM courses WHERE course_id=? OR json_extract(body,'$.video_asset')=?
+                                     UNION ALL SELECT 1 FROM manuals WHERE manual_id=?""", (key, key, key)).fetchone():
                         continue
                     target = scenes.folder(self.files, key)
                     if target.exists():
@@ -199,17 +199,17 @@ class Training:
     def delete_manual(self, manual_id):
         """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
         with self.repo.connect(write=True) as db:
-            if not db.execute('SELECT 1 FROM manuals WHERE id=?', (manual_id,)).fetchone():
+            if not db.execute('SELECT 1 FROM manuals WHERE manual_id=?', (manual_id,)).fetchone():
                 raise LookupError('지침서를 찾을 수 없습니다.')
-            if db.execute("SELECT 1 FROM courses WHERE manual=? AND status='generating'", (manual_id,)).fetchone():
+            if db.execute("SELECT 1 FROM courses WHERE manual_id=? AND status='generating'", (manual_id,)).fetchone():
                 raise InputError('콘텐츠를 만드는 중에는 삭제할 수 없습니다. 생성이 끝난 뒤 다시 시도해 주세요.')
-            courses = [row['id'] for row in db.execute('SELECT id FROM courses WHERE manual=?', (manual_id,))]
-            db.execute('DELETE FROM results WHERE course IN (SELECT id FROM courses WHERE manual=?)', (manual_id,))
-            db.execute('DELETE FROM publication_requests WHERE manual=?', (manual_id,))
-            db.execute('DELETE FROM courses WHERE manual=?', (manual_id,))
-            db.execute('DELETE FROM approved_snapshots WHERE manual=?', (manual_id,))
-            db.execute('DELETE FROM review_log WHERE manual=?', (manual_id,))
-            db.execute('DELETE FROM manuals WHERE id=?', (manual_id,))
+            courses = [row['course_id'] for row in db.execute('SELECT course_id FROM courses WHERE manual_id=?', (manual_id,))]
+            db.execute('DELETE FROM results WHERE course_id IN (SELECT course_id FROM courses WHERE manual_id=?)', (manual_id,))
+            db.execute('DELETE FROM publication_requests WHERE manual_id=?', (manual_id,))
+            db.execute('DELETE FROM courses WHERE manual_id=?', (manual_id,))
+            db.execute('DELETE FROM approved_snapshots WHERE manual_id=?', (manual_id,))
+            db.execute('DELETE FROM review_log WHERE manual_id=?', (manual_id,))
+            db.execute('DELETE FROM manuals WHERE manual_id=?', (manual_id,))
             db.executemany('INSERT OR IGNORE INTO media_cleanup VALUES (?,?)',
                            [(key, time.time()) for key in (manual_id, *courses)])
         self.drain_cleanup()
@@ -219,15 +219,15 @@ class Training:
         key = uuid4().hex
         kinds = [options.kind] if options.kind else list(KINDS)
         with self.repo.connect(write=True) as db:
-            fresh = db.execute('SELECT status, revision FROM manuals WHERE id=?', (manual['id'],)).fetchone()
+            fresh = db.execute('SELECT status, revision FROM manuals WHERE manual_id=?', (manual['id'],)).fetchone()
             if fresh['status'] != 'approved' or fresh['revision'] != manual['revision']:
                 raise InputError('승인된 최신 작업 단계가 필요합니다.')
             if db.execute("SELECT 1 FROM manuals WHERE family=? AND created>? AND status='approved'",
                           (manual['family'], manual['created'])).fetchone():
                 raise InputError('이미 승인된 후속 개정본이 있습니다.')
-            if db.execute("SELECT 1 FROM courses WHERE manual=? AND status='generating'", (manual['id'],)).fetchone():
+            if db.execute("SELECT 1 FROM courses WHERE manual_id=? AND status='generating'", (manual['id'],)).fetchone():
                 raise InputError('이미 생성 중입니다.')
-            snapshot = db.execute('SELECT outline, created AS reviewed FROM approved_snapshots WHERE manual=? AND revision=?',
+            snapshot = db.execute('SELECT outline, created AS reviewed FROM approved_snapshots WHERE manual_id=? AND revision=?',
                                   (manual['id'], manual['revision'])).fetchone()
             if not snapshot:
                 raise InputError('현재 리비전의 승인 기록이 없습니다.')
@@ -247,7 +247,7 @@ class Training:
                     'study_steps': holds.study_steps(manual['outline']), 'held': holds.left_out(manual['outline'])}
             if options.base:
                 base = self.repo.decode(db.execute(
-                    """SELECT body FROM courses WHERE id=? AND manual=? AND revision=?
+                    """SELECT body FROM courses WHERE course_id=? AND manual_id=? AND revision=?
                        AND status IN ('review','published','failed')""",
                     (options.base, manual['id'], manual['revision'])).fetchone(), ('body',))
                 if not base:
@@ -276,7 +276,7 @@ class Training:
                 body['items'][kind] = {'status': 'generating', 'step_ids': options.steps or []}
             if options.media:
                 body['items']['video']['media'] = options.media.model_dump()
-            db.execute('INSERT INTO courses (id,manual,revision,status,body,created) VALUES (?,?,?,?,?,?)',
+            db.execute('INSERT INTO courses (course_id,manual_id,revision,status,body,created) VALUES (?,?,?,?,?,?)',
                        (key, manual['id'], manual['revision'], 'generating', dump(body), time.time()))
         self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected, document)
         return key
@@ -289,7 +289,7 @@ class Training:
 
     def produce(self, key, manual, body, kinds, requested, selected, document):
         for kind in kinds:
-            if self.repo.one('SELECT status FROM courses WHERE id=?', (key,))['status'] != 'generating':
+            if self.repo.one('SELECT status FROM courses WHERE course_id=?', (key,))['status'] != 'generating':
                 return
             try:
                 if not self.model and manual['mode'] == 'local':
@@ -318,7 +318,7 @@ class Training:
                     '콘텐츠 생성에 실패했습니다. 입력 형식과 로컬 연결 설정을 확인해 주세요.')
                 body['items'][kind] = {'status': 'failed', 'error': message, 'step_ids': requested or []}
             try:
-                updated = self.repo.execute("UPDATE courses SET body=? WHERE id=? AND status='generating'",
+                updated = self.repo.execute("UPDATE courses SET body=? WHERE course_id=? AND status='generating'",
                                             (dump(body), key))
             except Exception:
                 if kind == 'video':
@@ -329,7 +329,7 @@ class Training:
                     self.discard_video(key)
                 return
         state = 'review' if any(item['status'] == 'ready' for item in body['items'].values()) else 'failed'
-        self.repo.execute("UPDATE courses SET status=?, generated=? WHERE id=? AND status='generating'",
+        self.repo.execute("UPDATE courses SET status=?, generated=? WHERE course_id=? AND status='generating'",
                           (state, time.time(), key))
         if state == 'review':
             mail.notify_admins(self.repo, self.files.parent, 'ready', f'[WI-Sync] 교육 자료를 다 만들었어요: {manual["process"]}',
@@ -338,24 +338,25 @@ class Training:
     def request_publication(self, manual, requester):
         with self.repo.connect(write=True) as db:
             active = db.execute(
-                """SELECT revision FROM manuals WHERE id=? AND status='approved' AND NOT EXISTS (
+                """SELECT revision FROM manuals WHERE manual_id=? AND status='approved' AND NOT EXISTS (
                     SELECT 1 FROM manuals newer WHERE newer.family=manuals.family
                     AND newer.created>manuals.created AND newer.status='approved')""", (manual,)).fetchone()
             if not active:
                 raise InputError('현재 승인된 지침서만 요청할 수 있습니다.')
-            if db.execute("SELECT 1 FROM courses WHERE manual=? AND status='published'", (manual,)).fetchone():
+            if db.execute("SELECT 1 FROM courses WHERE manual_id=? AND status='published'", (manual,)).fetchone():
                 raise InputError('이미 게시된 교육 자료가 있습니다.')
             db.execute(
-                """INSERT OR IGNORE INTO publication_requests(id,manual,revision,requester,status,created)
+                """INSERT OR IGNORE INTO publication_requests(publication_request_id,manual_id,revision,requester_username,status,created)
                    VALUES (?,?,?,?,'pending',?)""",
                 (uuid4().hex, manual, active['revision'], requester, time.time()))
             return dict(db.execute(
-                "SELECT * FROM publication_requests WHERE manual=? AND revision=? AND requester=? AND status='pending'",
+                f'''SELECT {REQUEST_COLUMNS.format('publication_requests')} FROM publication_requests
+                    WHERE manual_id=? AND revision=? AND requester_username=? AND status='pending' ''',
                 (manual, active['revision'], requester)).fetchone())
 
     def publish(self, course):
         with self.repo.connect(write=True) as db:
-            current = db.execute('SELECT c.status,c.revision,c.body,m.version,m.revision AS active_revision,m.status AS manual_status FROM courses c JOIN manuals m ON c.manual=m.id WHERE c.id=?',
+            current = db.execute('SELECT c.status,c.revision,c.body,m.version,m.revision AS active_revision,m.status AS manual_status FROM courses c JOIN manuals m ON c.manual_id=m.manual_id WHERE c.course_id=?',
                                  (course['id'],)).fetchone()
             if current['status'] != 'review':
                 raise PublishError('course_state', '미리보기(검토) 상태의 교육 자료만 게시할 수 있습니다. 화면을 새로 고쳐 상태를 확인해 주세요.',
@@ -368,11 +369,11 @@ class Training:
             self.restore_scenes(db, course, body)
             verify_for_publication(body, steps, current['revision'], current['version'])
             self.check_video(db, course, current['revision'], body)
-            db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual IN
-                          (SELECT id FROM manuals WHERE family=?)""", (course['family'],))
-            db.execute("UPDATE courses SET status='published', published=? WHERE id=?", (time.time(), course['id']))
-            db.execute("""UPDATE publication_requests SET status='fulfilled', course=?
-                          WHERE manual=? AND revision=? AND status='pending'""",
+            db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual_id IN
+                          (SELECT manual_id FROM manuals WHERE family=?)""", (course['family'],))
+            db.execute("UPDATE courses SET status='published', published=? WHERE course_id=?", (time.time(), course['id']))
+            db.execute("""UPDATE publication_requests SET status='fulfilled', course_id=?
+                          WHERE manual_id=? AND revision=? AND status='pending'""",
                        (course['id'], course['manual'], course['revision']))
 
     def restore_scenes(self, db, course, body):
@@ -390,7 +391,7 @@ class Training:
 
     def asset_folder(self, db, course, asset):
         path = scenes.folder(self.files, asset)
-        if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+        if not db.execute('SELECT 1 FROM courses WHERE course_id=? AND manual_id=? AND revision=?',
                           (asset, course['manual'], course['revision'])).fetchone():
             raise InputError('다른 승인본의 영상입니다.')
         return path
@@ -426,9 +427,9 @@ class Training:
                        for answer, expected in zip(answers, body['order'])]
         score = sum(row['correct'] for row in details)
         with self.repo.connect(write=record) as db:
-            if not db.execute("SELECT 1 FROM courses WHERE id=? AND status='published'", (course['id'],)).fetchone():
+            if not db.execute("SELECT 1 FROM courses WHERE course_id=? AND status='published'", (course['id'],)).fetchone():
                 raise InputError('강좌가 재검토 상태입니다. 학습 목록에서 최신 강좌를 확인해 주세요.')
             if record:
-                db.execute('INSERT INTO results (username,course,kind,score,total,details,created) VALUES (?,?,?,?,?,?,?)',
+                db.execute('INSERT INTO results (username,course_id,kind,score,total,details,created) VALUES (?,?,?,?,?,?,?)',
                            (user, course['id'], kind, score, len(details), dump(details), time.time()))
         return {'score': score, 'total': len(details), 'details': details}

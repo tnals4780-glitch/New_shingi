@@ -92,7 +92,7 @@ def identity_errors(db, entries, changes):
     numbers = [values['employee_number'] for _, values in entries]
     links = {row['source_id']: row for row in db.execute('''
         SELECT i.source_id, i.employee_id, e.employment_status
-        FROM wisync.exchange_identity i JOIN wisync.employees e ON e.id=i.employee_id
+        FROM wisync.exchange_identity i JOIN wisync.employees e ON e.employee_id=i.employee_id
         WHERE i.source_id=ANY(%s)''', (numbers,))}
     errors = []
     for change in changes:
@@ -115,21 +115,22 @@ def exchange(db, filename, batch, *, version, approval=None):
             db.execute("SET LOCAL lock_timeout='5s'")
             db.execute('''LOCK TABLE wisync.departments, wisync.employees, wisync.user_accounts
                           IN SHARE ROW EXCLUSIVE MODE''')
-        cfg = db.execute('SELECT * FROM wisync.exchange_installation').fetchone()
+        cfg = db.execute('''SELECT singleton, company, source_system, profile, inbox, employee_width, department_width
+                             FROM wisync.exchange_installation''').fetchone()
         if not cfg:
             raise DirectoryError('설치별 인사 원본을 먼저 등록하세요.')
         path, raw = inbox_file(cfg['inbox'], filename)
         entries = parse(raw, path.suffix, cfg['profile'])
         digest = hashlib.sha256(raw).hexdigest()
         scope = (cfg['company'], cfg['source_system'])
-        receipts = db.execute('''SELECT batch_key, file_sha256, import_id FROM wisync.exchange_receipt
+        receipts = db.execute('''SELECT batch_key, file_sha256, import_batch_id FROM wisync.exchange_receipt
                                  WHERE batch_key=%s OR file_sha256=%s''', (batch, digest)).fetchall()
         if any(receipt['file_sha256'] != digest for receipt in receipts):
             raise DirectoryError('이미 사용한 배치 ID의 내용이 달라졌습니다.')
         if receipts and approval is not None and receipts[0]['batch_key'] != batch:
             raise DirectoryError('검수 후 다른 배치로 반영된 파일입니다. 미리보기를 다시 실행하세요.')
         if receipts:
-            return {'status': 'duplicate', 'batch_id': receipts[0]['import_id'], 'errors': [],
+            return {'status': 'duplicate', 'batch_id': receipts[0]['import_batch_id'], 'errors': [],
                     'changes': [], 'insert': 0, 'update': 0, 'unchanged': 0}
         changes, errors = make_plan(db, entries, cfg['employee_width'], cfg['department_width'])
         links, mismatched = identity_errors(db, entries, changes)
@@ -150,10 +151,10 @@ def exchange(db, filename, batch, *, version, approval=None):
             raise DirectoryError('오류 또는 검수 후 변경 발생. 미리보기를 다시 실행하세요.')
         applied = apply_plan(db, changes, errors, digest, result)
         db.execute('''INSERT INTO wisync.exchange_identity(company, source_system, source_id, employee_id)
-                      SELECT %s, %s, employee_number, id FROM wisync.employees WHERE employee_number=ANY(%s)''',
+                      SELECT %s, %s, employee_number, employee_id FROM wisync.employees WHERE employee_number=ANY(%s)''',
                    (*scope, [change['values'][0] for change in changes if change['action'] == 'insert']))
         db.execute('''INSERT INTO wisync.exchange_receipt
-                      (company, source_system, batch_key, schema_version, file_sha256, import_id)
+                      (company, source_system, batch_key, schema_version, file_sha256, import_batch_id)
                       VALUES (%s, %s, %s, %s, %s, %s)''',
                    (*scope, batch, version, digest, applied['batch_id']))
         return applied

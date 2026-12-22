@@ -40,31 +40,31 @@ def issue_account(db, employee_number, login_id, *, reissue=False):
     token = secrets.token_urlsafe(32)
     with db.transaction():
         employee = db.execute('''
-            SELECT id FROM wisync.employees WHERE employee_number=%s
+            SELECT employee_id FROM wisync.employees WHERE employee_number=%s
                 AND employment_status='employed' FOR UPDATE
         ''', (employee_number,)).fetchone()
         if employee is None:
             raise DirectoryError('계정을 발급할 재직 사원을 찾을 수 없습니다.')
         if reissue:
             account = db.execute('''
-                SELECT id FROM wisync.user_accounts
+                SELECT account_id FROM wisync.user_accounts
                 WHERE employee_id=%s AND login_id=%s AND status='pending' FOR UPDATE
-            ''', (employee['id'], login_id)).fetchone()
+            ''', (employee['employee_id'], login_id)).fetchone()
             if account is None:
                 raise DirectoryError('같은 아이디의 활성화 대기 계정만 코드를 재발급할 수 있습니다.')
         else:
             account = db.execute('''
                 INSERT INTO wisync.user_accounts(employee_id, login_id)
-                VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING id
-            ''', (employee['id'], login_id)).fetchone()
+                VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING account_id
+            ''', (employee['employee_id'], login_id)).fetchone()
             if account is None:
                 raise DirectoryError('사원 계정 또는 로그인 아이디가 이미 등록되어 있습니다.')
-            db.execute("INSERT INTO wisync.account_roles VALUES (%s, 'learner')", (account['id'],))
+            db.execute("INSERT INTO wisync.account_roles VALUES (%s, 'learner')", (account['account_id'],))
         db.execute('''
             INSERT INTO wisync.account_activation_tokens(account_id, digest, expires_at)
             VALUES (%s, %s, CURRENT_TIMESTAMP + INTERVAL '1 day')
             ON CONFLICT (account_id) DO UPDATE SET digest=EXCLUDED.digest, expires_at=EXCLUDED.expires_at
-        ''', (account['id'], digest(token)))
+        ''', (account['account_id'], digest(token)))
     return token
 
 
@@ -74,9 +74,9 @@ def activate_account(db, token, password):
     password_hash = HASHER.hash(password)
     with db.transaction():
         account = db.execute('''
-            SELECT a.id FROM wisync.account_activation_tokens t
-            JOIN wisync.user_accounts a ON a.id=t.account_id
-            JOIN wisync.employees e ON e.id=a.employee_id
+            SELECT a.account_id FROM wisync.account_activation_tokens t
+            JOIN wisync.user_accounts a ON a.account_id=t.account_id
+            JOIN wisync.employees e ON e.employee_id=a.employee_id
             WHERE t.digest=%s AND t.expires_at > CURRENT_TIMESTAMP
                 AND a.status='pending' AND e.employment_status='employed'
             FOR UPDATE OF a, e
@@ -86,11 +86,11 @@ def activate_account(db, token, password):
         consumed = db.execute('''
             DELETE FROM wisync.account_activation_tokens
             WHERE account_id=%s AND digest=%s AND expires_at > CURRENT_TIMESTAMP
-        ''', (account['id'], digest(token))).rowcount
+        ''', (account['account_id'], digest(token))).rowcount
         if not consumed:
             return False
-        db.execute("UPDATE wisync.user_accounts SET password_hash=%s, status='active' WHERE id=%s",
-                   (password_hash, account['id']))
+        db.execute("UPDATE wisync.user_accounts SET password_hash=%s, status='active' WHERE account_id=%s",
+                   (password_hash, account['account_id']))
         return True
 
 
@@ -104,8 +104,8 @@ def start_session(db, login_id, password):
         return None
     with db.transaction():
         account = db.execute('''
-            SELECT a.id, a.password_hash FROM wisync.user_accounts a
-            JOIN wisync.employees e ON e.id=a.employee_id
+            SELECT a.account_id, a.password_hash FROM wisync.user_accounts a
+            JOIN wisync.employees e ON e.employee_id=a.employee_id
             WHERE a.login_id=%s AND a.status='active' AND e.employment_status='employed'
         ''', (login_id,)).fetchone()
         if account is None:
@@ -117,20 +117,20 @@ def start_session(db, login_id, password):
         # 확인과 발급 사이에 비밀번호·상태가 바뀌었으면 세션을 만들지 않습니다.
         created = db.execute('''
             INSERT INTO wisync.account_sessions(digest, account_id, expires_at)
-            SELECT %s, a.id, CURRENT_TIMESTAMP + INTERVAL '8 hours' FROM wisync.user_accounts a
-            JOIN wisync.employees e ON e.id=a.employee_id
-            WHERE a.id=%s AND a.status='active' AND e.employment_status='employed'
+            SELECT %s, a.account_id, CURRENT_TIMESTAMP + INTERVAL '8 hours' FROM wisync.user_accounts a
+            JOIN wisync.employees e ON e.employee_id=a.employee_id
+            WHERE a.account_id=%s AND a.status='active' AND e.employment_status='employed'
                 AND a.password_hash=%s
-        ''', (digest(token), account['id'], account['password_hash'])).rowcount
+        ''', (digest(token), account['account_id'], account['password_hash'])).rowcount
         return token if created else None
 
 
 def lookup_session(db, token):
     return db.execute('''
-        SELECT a.id AS account_id, e.id AS employee_id,
-            ARRAY(SELECT role_code FROM wisync.account_roles WHERE account_id=a.id ORDER BY role_code) AS roles
-        FROM wisync.account_sessions s JOIN wisync.user_accounts a ON a.id=s.account_id
-        JOIN wisync.employees e ON e.id=a.employee_id
+        SELECT a.account_id, e.employee_id,
+            ARRAY(SELECT role_code FROM wisync.account_roles r WHERE r.account_id=a.account_id ORDER BY role_code) AS roles
+        FROM wisync.account_sessions s JOIN wisync.user_accounts a ON a.account_id=s.account_id
+        JOIN wisync.employees e ON e.employee_id=a.employee_id
         WHERE s.digest=%s AND s.expires_at > CURRENT_TIMESTAMP
             AND a.status='active' AND e.employment_status='employed'
     ''', (digest(token),)).fetchone()
@@ -140,8 +140,8 @@ def grant_role(db, login_id, role):
     with db.transaction():
         added = db.execute('''
             INSERT INTO wisync.account_roles(account_id, role_code)
-            SELECT a.id, r.code FROM wisync.user_accounts a CROSS JOIN wisync.roles r
-            WHERE a.login_id=%s AND r.code=%s AND a.status <> 'disabled'
+            SELECT a.account_id, r.role_code FROM wisync.user_accounts a CROSS JOIN wisync.roles r
+            WHERE a.login_id=%s AND r.role_code=%s AND a.status <> 'disabled'
             ON CONFLICT DO NOTHING
         ''', (normalize_login(login_id), role)).rowcount
         return bool(added)
@@ -150,23 +150,23 @@ def grant_role(db, login_id, role):
 def disable_account(db, login_id):
     with db.transaction():
         account = db.execute('''
-            UPDATE wisync.user_accounts SET status='disabled' WHERE login_id=%s RETURNING id
+            UPDATE wisync.user_accounts SET status='disabled' WHERE login_id=%s RETURNING account_id
         ''', (normalize_login(login_id),)).fetchone()
         if not account:
             raise DirectoryError('계정을 찾을 수 없습니다.')
-        db.execute('DELETE FROM wisync.account_sessions WHERE account_id=%s', (account['id'],))
-        db.execute('DELETE FROM wisync.account_activation_tokens WHERE account_id=%s', (account['id'],))
+        db.execute('DELETE FROM wisync.account_sessions WHERE account_id=%s', (account['account_id'],))
+        db.execute('DELETE FROM wisync.account_activation_tokens WHERE account_id=%s', (account['account_id'],))
 
 
 def terminate_employee(db, employee_number):
     with db.transaction():
         employee = db.execute('''
             UPDATE wisync.employees SET employment_status='terminated', updated_at=CURRENT_TIMESTAMP
-            WHERE employee_number=%s RETURNING id
+            WHERE employee_number=%s RETURNING employee_id
         ''', (employee_number,)).fetchone()
         if not employee:
             raise DirectoryError('사원을 찾을 수 없습니다.')
         account = db.execute('SELECT login_id FROM wisync.user_accounts WHERE employee_id=%s',
-                             (employee['id'],)).fetchone()
+                             (employee['employee_id'],)).fetchone()
         if account:
             disable_account(db, account['login_id'])

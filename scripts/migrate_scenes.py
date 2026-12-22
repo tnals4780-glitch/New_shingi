@@ -6,16 +6,17 @@ import sqlite3
 from pathlib import Path
 
 from Back_end.app.training import scenes
-from database.db.training import Repository, dump
+from database.db.training import COURSE_COLUMNS, Repository, dump
 
 
 def migrate(repo, root):
     failures = []
-    for row in repo.many("SELECT id FROM courses WHERE status!='generating' ORDER BY id"):
+    for row in repo.many("SELECT course_id AS id FROM courses WHERE status!='generating' ORDER BY course_id"):
         key = row['id']
         try:
             with repo.connect(write=True) as db:
-                course = db.execute('SELECT * FROM courses WHERE id=?', (key,)).fetchone()
+                course = db.execute(f"SELECT {COURSE_COLUMNS.format('courses')} FROM courses WHERE course_id=?",
+                                    (key,)).fetchone()
                 if not course or course['status'] == 'generating':
                     continue
                 body = json.loads(course['body'])
@@ -25,7 +26,7 @@ def migrate(repo, root):
                     continue
                 asset = body.get('video_asset', key)
                 scenes.checked(scenes.folder(root, asset) / 'lesson.mp4')
-                owner = db.execute('SELECT body FROM courses WHERE id=? AND manual=? AND revision=?',
+                owner = db.execute('SELECT body FROM courses WHERE course_id=? AND manual_id=? AND revision=?',
                                    (asset, course['manual'], course['revision'])).fetchone()
                 if not owner:
                     raise ValueError('asset mismatch')
@@ -42,7 +43,7 @@ def migrate(repo, root):
                         raise ValueError('scene mismatch')
                     continue
                 body['scene_file'] = scenes.save(root, asset, body['scenes'])
-                db.execute('UPDATE courses SET body=? WHERE id=?', (dump(body), key))
+                db.execute('UPDATE courses SET body=? WHERE course_id=?', (dump(body), key))
         except (sqlite3.Error, OSError, ValueError, RuntimeError, TypeError) as exc:
             logging.warning("Scene migration failed for %s (%s)", key, type(exc).__name__)
             failures.append(key)

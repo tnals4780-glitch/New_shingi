@@ -24,12 +24,12 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 12)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
-            self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': ''})
+            self.assertEqual(upgraded.one("SELECT owner_username FROM manuals WHERE manual_id='m'"), {'owner_username': ''})
             self.assertEqual(upgraded.one('SELECT revision FROM approved_snapshots')['revision'], 2)
-            self.assertEqual(upgraded.one('SELECT course,score FROM results'), {'course':'c','score':1})
+            self.assertEqual(upgraded.one('SELECT course_id,score FROM results'), {'course_id':'c','score':1})
 
 
 def build(path, files, version):
@@ -56,8 +56,8 @@ class AppliedNumbering(unittest.TestCase):
             build(path, files, version)
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
-            self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': 'boss'})
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 12)
+            self.assertEqual(upgraded.one("SELECT owner_username FROM manuals WHERE manual_id='m'"), {'owner_username': 'boss'})
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled, must_change FROM users WHERE username='boss'"),
                              {'directory_account_id': None, 'enabled': 1, 'must_change': 0})
             self.assertEqual(upgraded.one("SELECT COUNT(*) AS n FROM review_log")['n'], 0)
@@ -84,7 +84,7 @@ class AppliedNumbering(unittest.TestCase):
                 with self.assertLogs(level='WARNING') as logs:
                     repo = Repository(path)
                 self.assertNotIn('example.com', str(logs.output))
-                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 11)
+                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 12)
                 self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
                 self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
                 self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
@@ -136,9 +136,9 @@ class MigrationSafety(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             repo = Repository(Path(directory) / 'index.sqlite')
             for table, column, index in [
-                ('results', 'course', 'results_by_course'),
-                ('publication_requests', 'manual', 'requests_by_manual'),
-                ('publication_requests', 'requester', 'requests_by_requester'),
+                ('results', 'course_id', 'results_by_course'),
+                ('publication_requests', 'manual_id', 'requests_by_manual'),
+                ('publication_requests', 'requester_username', 'requests_by_requester'),
                 ('password_resets', 'username', 'resets_by_username'),
             ]:
                 plan = repo.one(f'EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE {column}=?', ('sample',))

@@ -70,7 +70,7 @@ class PublicationChecks(unittest.TestCase):
                           ('DELETE FROM approved_snapshots', 'approval_missing')):
             repo.execute(sql)
             self.assertRejected(key, code, 'reapprove')
-        self.assertEqual(repo.one("SELECT status FROM courses WHERE id=?", (key,))['status'], 'review')
+        self.assertEqual(repo.one("SELECT status FROM courses WHERE course_id=?", (key,))['status'], 'review')
 
     @patch(RENDER, side_effect=test_training.fake_render())
     def test_tampered_content_is_rejected(self, render):
@@ -88,13 +88,13 @@ class PublicationChecks(unittest.TestCase):
                     item[column] = (item[column] + 1) % len(item['choices'])
                 else:
                     item[column] = '승인 이후 합성 변경'
-                repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+                repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(body), key))
                 self.assertEqual(self.publish(key).status_code, 422)
         stale = deepcopy(original)
         stale['document_version'] = 'other'
-        repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(stale), key))
+        repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(stale), key))
         self.assertEqual(self.publish(key).status_code, 422)
-        repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(original), key))
+        repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(original), key))
         self.assertEqual(self.publish(key).status_code, 200)
 
     def test_generator_with_unapproved_prompt_fails(self):
@@ -126,7 +126,7 @@ class PublicationChecks(unittest.TestCase):
         for quote, invalid in cases:
             with self.subTest(quote=quote):
                 sections = [{'locator': 'p1', 'text': quote}, {'locator': 'p2', 'text': '점검'}]
-                repo.execute('UPDATE manuals SET sections=? WHERE id=?', (json.dumps(sections), doc['id']))
+                repo.execute('UPDATE manuals SET sections=? WHERE manual_id=?', (json.dumps(sections), doc['id']))
                 steps = [{'title': title, 'detail': title, 'ordered': True,
                           'locator': section['locator'], 'quote': section['text']}
                          for title, section in zip(['체결', '점검'], sections)]
@@ -148,7 +148,7 @@ class PublicationChecks(unittest.TestCase):
         doc = self.fixture()
         repo = self.client.app.state.training.repo
         sections = [{'locator': 'p1', 'text': '토크 12 N·m로 조인다'}, {'locator': 'p2', 'text': '점검'}]
-        repo.execute('UPDATE manuals SET sections=? WHERE id=?', (json.dumps(sections), doc['id']))
+        repo.execute('UPDATE manuals SET sections=? WHERE manual_id=?', (json.dumps(sections), doc['id']))
         steps = [{'title': title, 'detail': title, 'ordered': True,
                   'locator': section['locator'], 'quote': section['text']}
                  for title, section in zip(['체결', '점검'], sections)]
@@ -169,7 +169,7 @@ class PublicationChecks(unittest.TestCase):
         video = Path(self.flow.directory.name) / 'media' / key / 'lesson.mp4'
 
         def store(body):
-            repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+            repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(body), key))
 
         # 영상 파일이 없거나 다른 자료를 가리키면 영상을 다시 만들라고 알립니다.
         video.unlink()
@@ -193,12 +193,12 @@ class PublicationChecks(unittest.TestCase):
         self.assertIn('단위', detail)
         self.assertIn(original['study_steps'][0]['title'], detail)
         # 승인본이 현재 단계와 다르면 다시 승인해야 합니다.
-        outline = json.loads(repo.one('SELECT outline FROM manuals WHERE id=?', (doc['id'],))['outline'])
+        outline = json.loads(repo.one('SELECT outline FROM manuals WHERE manual_id=?', (doc['id'],))['outline'])
         changed = [dict(step) for step in outline]
         changed[0]['detail'] += ' (승인 뒤 수정)'
-        repo.execute('UPDATE manuals SET outline=? WHERE id=?', (json.dumps(changed), doc['id']))
+        repo.execute('UPDATE manuals SET outline=? WHERE manual_id=?', (json.dumps(changed), doc['id']))
         self.assertRejected(key, 'approval_changed', 'reapprove')
-        repo.execute('UPDATE manuals SET outline=? WHERE id=?', (json.dumps(outline), doc['id']))
+        repo.execute('UPDATE manuals SET outline=? WHERE manual_id=?', (json.dumps(outline), doc['id']))
         self.assertEqual(self.publish(key).status_code, 200)
         self.assertRejected(key, 'course_state', 'reload')
 
@@ -242,7 +242,7 @@ class PublicationChecks(unittest.TestCase):
         self.assertRejected(key, 'video_missing', 'regenerate')
         path.write_bytes(data)
         body['scene_file']['path'] = '../scenes.json'
-        training.repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+        training.repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(body), key))
         self.assertEqual(self.client.get(url).status_code, 422)
         self.client.cookies.clear()
         self.assertEqual(self.client.get(url).status_code, 401)
@@ -256,7 +256,7 @@ class PublicationChecks(unittest.TestCase):
         self.assertNotIn('scenes', training.repo.course(key)['body'])
         path = training.files / base / 'scenes.json'
         self.assertTrue(path.exists())
-        training.repo.execute('UPDATE manuals SET created=0 WHERE id=?', (doc['id'],))
+        training.repo.execute('UPDATE manuals SET created=0 WHERE manual_id=?', (doc['id'],))
         with patch.dict('os.environ', WISYNC_AUTO_DELETE='1'):
             self.assertIn(doc['id'], retention.sweep(training))
         self.assertFalse(path.exists())
@@ -292,7 +292,7 @@ class PublicationChecks(unittest.TestCase):
             self.assertEqual(checks.status_code, 200)
             self.assertIsNone(checks.json()['video_seconds'])
             self.assertEqual(checks.json()['scenes'], len(course['body']['scenes']) if target == key else 0)
-        training.repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(course['body']), key))
+        training.repo.execute('UPDATE courses SET body=? WHERE course_id=?', (json.dumps(course['body']), key))
         reply = self.client.post(f"/api/manuals/{doc['id']}/generate", json=dict(kind='quiz', base=key))
         self.assertEqual(reply.status_code, 422)
 
@@ -320,14 +320,14 @@ class PublicationChecks(unittest.TestCase):
         training = self.client.app.state.training
         repo = training.repo
         body = repo.course(base)['body']
-        store = 'UPDATE courses SET body=? WHERE id=?'
+        store = 'UPDATE courses SET body=? WHERE course_id=?'
         repo.execute(store, (json.dumps(body), key))
         self.assertRejected(key, 'video_missing', 'regenerate')
         self.assertIn(('invalid', key), list(check(training.files.parent)))
         repo.execute(store, (json.dumps(course['body']), key))
         self.assertEqual(migrate(repo, training.files), [key])
         self.assertNotIn('scene_file', repo.course(key)['body'])
-        repo.execute('UPDATE courses SET manual=?, revision=revision+1 WHERE id=?',
+        repo.execute('UPDATE courses SET manual_id=?, revision=revision+1 WHERE course_id=?',
                      (repo.course(base)['manual'], key))
         self.assertEqual(migrate(repo, training.files), [key])
         repo.execute(store, (json.dumps(body), key))
@@ -343,10 +343,10 @@ class PublicationChecks(unittest.TestCase):
         training = self.client.app.state.training
         repo = training.repo
         repo.execute('INSERT INTO media_cleanup VALUES (?,0)', (base,))
-        repo.execute('DELETE FROM courses WHERE id=?', (base,))
+        repo.execute('DELETE FROM courses WHERE course_id=?', (base,))
         training.drain_cleanup()
         self.assertTrue((training.files / base / 'scenes.json').is_file())
-        repo.execute('UPDATE courses SET body=? WHERE id=?', ('{bad', key))
+        repo.execute('UPDATE courses SET body=? WHERE course_id=?', ('{bad', key))
         training.drain_cleanup()
         self.assertTrue((training.files / base / 'lesson.mp4').is_file())
         with patch.object(repo, 'many', side_effect=sqlite3.OperationalError):
