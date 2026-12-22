@@ -47,24 +47,48 @@ def invalidate_resets(db, username):
                (time.time(), username))
 
 
+def normalize_email(value):
+    return value.strip().lower()
+
+
+def register_email(db):
+    db.create_function('wisync_email', 1, normalize_email, deterministic=True)
+
+
 def email_owners(db, email):
     return db.execute('''SELECT username, email, enabled, digest FROM users
-                         WHERE trim(email) <> '' AND lower(trim(email))=? LIMIT 2''',
-                      (email.strip().lower(),)).fetchall()
+                         WHERE wisync_email(email) <> '' AND wisync_email(email)=? LIMIT 2''',
+                      (normalize_email(email),)).fetchall()
 
 
-def apply_indexes(db, path, *, upgrade):
-    regular, unique = path.read_text(encoding='utf-8').split('-- optional: users_unique_email')
-    if upgrade:
-        apply_sql(db, regular)
-    # 중복이 남아 있으면 데이터는 보존하고 다음 기동 때 다시 시도한다.
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='users_unique_email'").fetchone():
+def apply_indexes(db, path):
+    parts = path.read_text(encoding='utf-8').split('-- optional: users_unique_email')
+    if len(parts) != 2 or not all(part.strip() for part in parts):
+        raise RuntimeError('009_email.sql의 선택 인덱스 구분 주석과 SQL을 확인하세요.')
+    regular, unique = parts
+    # 기존 009 파일은 보존하고 선택 인덱스의 키와 조건만 같은 함수로 바꾼다.
+    legacy = "ON users(lower(trim(email))) WHERE trim(email) <> ''"
+    if unique.count(legacy) != 1:
+        raise RuntimeError('009_email.sql의 이메일 인덱스 정의를 확인하세요.')
+    unique = unique.replace(legacy, "ON users(wisync_email(email)) WHERE wisync_email(email) <> ''")
+    # 초기 v9에서 누락된 조회 인덱스도 복구한다.
+    apply_sql(db, regular)
+    indexes = dict(db.execute('''SELECT name, sql FROM sqlite_master
+        WHERE type='index' AND name IN ('users_unique_email','users_unique_email_unicode')'''))
+    if any('wisync_email(' in sql for sql in indexes.values()):
         return
+    if 'users_unique_email' in indexes:
+        # 이전 v9의 lower(trim()) 인덱스를 보존한다.
+        unique = unique.replace('users_unique_email', 'users_unique_email_unicode')
     duplicates = db.execute('''SELECT count(*) FROM (
-        SELECT lower(trim(email)) FROM users WHERE trim(email) <> ''
-        GROUP BY lower(trim(email)) HAVING count(*) > 1)''').fetchone()[0]
+        SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
+        GROUP BY wisync_email(email) HAVING count(*) > 1)''').fetchone()[0]
     if duplicates:
         logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', duplicates)
+        db.execute('''UPDATE password_resets SET used=? WHERE used IS NULL AND username IN (
+            SELECT username FROM users WHERE wisync_email(email) IN (
+                SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
+                GROUP BY wisync_email(email) HAVING count(*) > 1))''', (time.time(),))
     else:
         db.execute(unique)
 
@@ -80,7 +104,7 @@ class Repository:
             version = self._bridge_directory_numbering(db, version)
             for number, migration in enumerate(files, 1):
                 if number == 9:
-                    apply_indexes(db, migration, upgrade=number > version)
+                    apply_indexes(db, migration)
                 elif number > version:
                     apply_sql(db, migration.read_text(encoding='utf-8'))
             if version != LATEST_VERSION:
@@ -112,6 +136,7 @@ class Repository:
     @contextmanager
     def connect(self, write=False):
         db = sqlite3.connect(self.path, timeout=10)
+        register_email(db)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys = ON')
         try:

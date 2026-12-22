@@ -80,8 +80,14 @@ class AppliedNumbering(unittest.TestCase):
             with closing(sqlite3.connect(path)) as db, db:
                 db.execute("UPDATE users SET email='A@example.com'")
                 db.execute("INSERT INTO users(username,digest,role,email) VALUES('second','!','learner',' a@example.com ')")
-            with self.assertLogs(level='WARNING'):
-                repo = Repository(path)
+            for _ in range(2):
+                with self.assertLogs(level='WARNING') as logs:
+                    repo = Repository(path)
+                self.assertNotIn('example.com', str(logs.output))
+                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 9)
+                self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
+                self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
+                self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
             self.assertEqual(len(repo.many('SELECT * FROM users')), 2)
             repo.execute("UPDATE users SET email='' WHERE username='second'")
             with self.assertRaises(sqlite3.IntegrityError):
@@ -138,3 +144,17 @@ class MigrationSafety(unittest.TestCase):
                 plan = repo.one(f'EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE {column}=?', ('sample',))
                 self.assertIn('SEARCH', plan['detail'])
                 self.assertIn(index, plan['detail'])
+
+    def test_old_v9_unicode_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'v9.sqlite'
+            build(path, ['006_review_log.sql', '007_directory.sql', '008_directory_guard.sql'], 9)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE UNIQUE INDEX users_unique_email ON users(lower(trim(email))) WHERE trim(email) <> ''")
+                db.execute("UPDATE users SET email=?", ('\tÄ@example.com\u3000',))
+            repo = Repository(path)
+            self.assertTrue(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email_unicode'"))
+            self.assertTrue(repo.one("SELECT name FROM sqlite_master WHERE name='results_by_course'"))
+            with self.assertRaises(sqlite3.IntegrityError):
+                repo.execute("INSERT INTO users(username,digest,role,email) VALUES('new','!','learner','ä@example.com')")
+            self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')

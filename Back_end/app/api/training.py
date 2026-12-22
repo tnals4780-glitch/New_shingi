@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 from Back_end.app.documents.extract import InputError, MAX_PIXELS
 from Back_end.app.api.auth import password_digest, password_matches
-from database.db.training import dump, email_owners, invalidate_resets
+from database.db.training import dump, email_owners, invalidate_resets, normalize_email
 from Back_end.app.training.package import package
 from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, begin as queue_manual, upload as register_manual
@@ -257,10 +257,15 @@ def mail_settings(payload: MailSettings, user=Depends(identity), training=Depend
         if any(row['username'] != user[0] for row in email_owners(db, payload.email)):
             raise InputError('다른 계정이 쓰는 이메일이에요.')
         previous = db.execute('SELECT email FROM users WHERE username=?', (user[0],)).fetchone()
-        if previous and previous['email'] != payload.email.lower():
+        if previous and previous['email'] != normalize_email(payload.email):
             invalidate_resets(db, user[0])
-        db.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
-                   (payload.email.lower(), ''.join('1' if on else '0' for on in payload.mail), user[0]))
+        try:
+            db.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
+                       (normalize_email(payload.email), ''.join('1' if on else '0' for on in payload.mail), user[0]))
+        except sqlite3.IntegrityError as exc:
+            if 'users_unique_email' in str(exc) or 'users.email' in str(exc):
+                raise InputError('다른 계정이 쓰는 이메일이에요.') from exc
+            raise
     return me(user, training)
 
 
@@ -364,8 +369,10 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
             if email_owners(db, payload.email):
                 raise InputError('다른 계정이 쓰는 이메일이에요.')
             db.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
-                       (payload.username, digest, payload.role, payload.email.lower()))
+                       (payload.username, digest, payload.role, normalize_email(payload.email)))
     except sqlite3.IntegrityError as exc:
+        if 'users_unique_email' in str(exc) or 'users.email' in str(exc):
+            raise InputError('다른 계정이 쓰는 이메일이에요.') from exc
         raise InputError('이미 사용 중인 아이디입니다.') from exc
     return {'username': payload.username}
 
