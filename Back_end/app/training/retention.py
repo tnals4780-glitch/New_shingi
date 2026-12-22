@@ -65,7 +65,7 @@ def sweep(training, now=None):
     if not enabled():
         return []
     now = time.time() if now is None else now
-    rows = training.repo.many('SELECT id, process, version, status, created, kept_from, downloaded, extended, warned FROM manuals')
+    rows = training.repo.many('SELECT id, process, version, status, created, kept_from, downloaded, extended, warned, owner FROM manuals')
     removed = []
     for row in rows:
         if expires(row) > now:
@@ -74,7 +74,7 @@ def sweep(training, now=None):
                 mail.notify_admins(training.repo, training.files.parent, 'expiring',
                                    f'[WI-Sync] 내일 자동 삭제: {row["process"]}',
                                    f'"{row["process"]} · {row["version"]}" 작업이 하루 뒤 서버에서 자동으로 지워져요. '
-                                   '필요하면 지금 결과물을 받거나, 확인 중인 작업은 7일 연장해 주세요.')
+                                   '필요하면 지금 결과물을 받거나, 확인 중인 작업은 7일 연장해 주세요.', row['owner'])
             continue
         try:
             training.delete_manual(row['id'])

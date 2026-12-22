@@ -11,6 +11,7 @@ from Back_end.app.documents.analyze import analyze_sections
 from Back_end.app.documents.evidence import verified_fields
 from Back_end.app.documents.extract import InputError, demo_outline, extract, read_pdf
 from database.db.training import dump
+from Back_end.app.reviews import log
 from Back_end.app.reviews.manuals import ground
 from Back_end.schemas.training import Outline, Step
 
@@ -33,14 +34,33 @@ def dashboard_step(item):
                 ordered=item.ordered, issues=item.issues, **fields)
 
 
-def upload(repo, files, model, process, version, filename, source, previous=None, *, vision=None, revision_date=None):
+def begin(repo, process, version, filename, source, previous=None, *, mode='demo', revision_date=None, owner='', consent=False):
+    """원본을 저장하고 '대기 중'으로 줄에 세운다. 내용 정리는 convert가 한다."""
     key, created = uuid4().hex, time.time()
     old = repo.manual(previous) if previous else None
     if previous and not old:
         raise LookupError('이전 개정본을 찾을 수 없습니다.')
-    family = old['family'] if old else key
-    if old:
-        process = old['process']
+    try:
+        with repo.connect(write=True) as db:
+            db.execute('''INSERT INTO manuals (id,family,version,process,filename,source,sections,outline,assets,status,mode,created,revision_date,owner)
+                          VALUES (?,?,?,?,?,?,'[]','[]','[]','waiting',?,?,?,?)''',
+                       (key, old['family'] if old else key, version, old['process'] if old else process, filename, source,
+                        mode, created, revision_date, owner))
+            if consent:
+                log.add(db, key, 0, owner, '올릴 권한 확인', item='이 자료를 서버에 올릴 권한이 있음')
+    except sqlite3.IntegrityError as exc:
+        raise InputError('이미 등록된 개정 번호입니다.') from exc
+    return key
+
+
+def convert(repo, files, model, key, *, vision=None):
+    """대기 중인 지침서 하나를 정리한다. 그사이 지워졌으면 False."""
+    if not repo.execute("UPDATE manuals SET status='converting' WHERE id=? AND status='waiting'", (key,)):
+        return False
+    manual = repo.manual(key)
+    if not manual:
+        return False
+    filename, source = manual['filename'], manual['source']
     sections, assets, steps = [], [], []
     status, error = 'draft', ''
     folder = files / key
@@ -90,13 +110,25 @@ def upload(repo, files, model, process, version, filename, source, previous=None
             status, error = 'needs_review', str(exc) if isinstance(exc, InputError) else '자동 정리에 실패했습니다. 원문을 확인하고 직접 입력해 주세요.'
     except InputError as exc:
         status, error = 'unreadable', str(exc)
-    try:
-        with repo.connect(write=True) as db:
-            db.execute('''INSERT INTO manuals (id,family,version,process,filename,source,sections,outline,assets,status,mode,error,created,revision_date)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                       (key, family, version, process, filename, source, dump(sections), dump(steps), dump(assets),
-                        status, 'local' if model else 'demo', error, created, revision_date))
-    except sqlite3.IntegrityError as exc:
+    saved = repo.execute("""UPDATE manuals SET sections=?, outline=?, assets=?, status=?, mode=?, error=?
+                            WHERE id=? AND status='converting'""",
+                         (dump(sections), dump(steps), dump(assets), status, 'local' if model else 'demo', error, key))
+    if not saved:  # 변환하는 동안 사용자가 작업을 지웠다.
         rmtree(folder, ignore_errors=True)
-        raise InputError('이미 등록된 개정 번호입니다.') from exc
+    return bool(saved)
+
+
+def upload(repo, files, model, process, version, filename, source, previous=None, *, vision=None, revision_date=None,
+           owner='', consent=False):
+    """저장과 정리를 한 번에 하고 끝날 때까지 기다린다."""
+    key = begin(repo, process, version, filename, source, previous, mode='local' if model else 'demo',
+                revision_date=revision_date, owner=owner, consent=consent)
+    try:
+        convert(repo, files, model, key, vision=vision)
+    except BaseException:
+        with repo.connect(write=True) as db:
+            db.execute('DELETE FROM review_log WHERE manual=?', (key,))
+            db.execute('DELETE FROM manuals WHERE id=?', (key,))
+        rmtree(files / key, ignore_errors=True)
+        raise
     return key

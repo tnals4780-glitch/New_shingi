@@ -28,7 +28,8 @@
 - `created`, `reviewed`, `generated`, `published`는 유닉스 시각(초)입니다. JS에서는 1000을 곱합니다.
 - 요청 JSON에 정해지지 않은 필드를 넣으면 422입니다.
 
-오류 형식은 모두 `{ "detail": "화면에 보여 줄 문장" }`입니다.
+오류 형식은 모두 `{ "detail": "화면에 보여 줄 문장" }`입니다. 원인을 구분해야 하는 422(게시 거절)에는
+`code`(원인)와 `action`(다음에 할 일)이 더 붙습니다. 예: `{ "detail": "...", "code": "content_outdated", "action": "regenerate" }`
 
 | 상태 코드 | 뜻 |
 | --- | --- |
@@ -37,7 +38,7 @@
 | 404 | 자료 없음, 또는 아직 게시되지 않은 강좌 |
 | 413 | 업로드 요청이 50MB 한도를 넘음 |
 | 422 | 입력값 오류, 또는 지금 상태에서 할 수 없는 작업 |
-| 429 | 같은 IP에서 로그인 시도가 1분에 12번을 넘음 |
+| 429 | 같은 IP에서 로그인을 5번 틀림(10분 잠금, `Retry-After` 헤더), 또는 로그인 시도가 1분에 12번을 넘음 |
 
 ## 3. API 목록
 
@@ -49,7 +50,8 @@
 | GET | `/api/session` | 현재 로그인한 사람 | 로그인 | 없음 | 200: `username`, `role`, `mode` |
 | POST | `/api/learners` | 교육 담당자·학습자 계정 만들기 | 관리자 | JSON: `username`, `password`, `role` | 201: `username` |
 | GET | `/api/manuals` | 지침서 목록 | 관리자 | 없음 | 200: 지침서 요약 배열 |
-| POST | `/api/manuals` | 지침서 업로드 | 관리자 | 폼: `file`, `process`, `version`, 선택적 `previous` | 201: 지침서 상세 |
+| POST | `/api/manuals` | 지침서 업로드 | 관리자 | 폼: `file`, `process`, `version`, 선택적 `previous`·`revision_date`·`consent`·`background` | 201: 지침서 상세, `background=true`면 202 |
+| GET | `/api/manuals/same` | 같은 매뉴얼 이름·판 작업 찾기 | 관리자 | 쿼리: `process`, `version` | 200: 작업 배열(`status`, `issues`, `days_left` 등, 없으면 빈 배열) |
 | POST | `/api/manuals/sample` | 예제 지침서 불러오기 | 관리자 | 없음 | 201: 지침서 상세 |
 | GET | `/api/manuals/{id}` | 지침서 상세(작업 단계 포함) | 관리자 | 지침서 ID | 200: 지침서 상세 |
 | DELETE | `/api/manuals/{id}` | 지침서 삭제(만든 강좌·학습 기록·게시 요청·파일 함께 삭제, 생성 중이면 409) | 관리자 | 지침서 ID | 200: `ok`, 지운 강좌 수 `courses` |
@@ -57,7 +59,9 @@
 | GET | `/api/manuals/{id}/pages/{page}` | 원문 쪽 이미지(PNG, 1쪽부터, PDF만) | 관리자 | 지침서 ID, 페이지 번호 | 200: PNG |
 | POST | `/api/manuals/{id}/photos` | 사진 추가(PNG·JPEG, 16MB) | 관리자 | 지침서 ID, 폼: `file` | 201: `name`, `locator` |
 | GET | `/api/manuals/{id}/photos/{name}` | 사진 보기 | 관리자 | 지침서 ID, 사진 이름 | 200: PNG |
-| PUT | `/api/manuals/{id}/review` | 작업 단계 저장·승인 | 관리자 | 지침서 ID, JSON: `steps`, `revision`, `approve` | 200: 갱신한 지침서 상세 |
+| PUT | `/api/manuals/{id}/review` | 작업 단계 저장·승인 | 관리자 | 지침서 ID, JSON: `steps`, `revision`, `approve`, 선택적 `without_held` | 200: 갱신한 지침서 상세 |
+| GET | `/api/manuals/{id}/review-log` | 검수 기록 | 관리자 | 지침서 ID | 200: 기록 배열 |
+| GET | `/api/manuals/{id}/review-log.csv` | 검수 기록 받기 | 관리자 | 지침서 ID | 200: CSV(UTF-8 BOM) |
 | POST | `/api/manuals/{id}/generate` | 영상·퀴즈·게임 생성 | 관리자 | 지침서 ID, 선택적 JSON: `kind`, `base`, `steps` | 202: 강좌 `id` |
 | GET | `/api/courses` | 강좌 목록 | 로그인(관리자 외에는 게시본만) | 없음 | 200: 강좌 요약 배열 |
 | GET | `/api/courses/{id}` | 강좌 내용 | 로그인(관리자 외에는 게시본만) | 강좌 ID | 200: 강좌 상세와 역할별 `body` |
@@ -109,6 +113,9 @@
 | `process` | O | 공정 이름(100자까지) |
 | `version` | O | 개정 번호(60자까지) |
 | `previous` | | 이전 개정본의 지침서 `id`. 개정본을 올릴 때만 |
+| `revision_date` | | 개정일(YYYY-MM-DD) |
+| `consent` | | `true`면 올릴 권한을 확인한 사람과 시각을 검수 기록에 남김 |
+| `background` | | `true`면 받자마자 202로 답하고 차례대로 변환. 화면은 `GET /api/manuals/{id}`를 다시 물어 끝났는지 확인 |
 
 응답 `201` (지침서 상세와 같은 모양, 일부 값은 예시)
 ```json
@@ -122,6 +129,8 @@
 
 | 지침서 `status` | 뜻 |
 | --- | --- |
+| `waiting` | 변환 대기 중. 응답의 `ahead`가 앞 순서 개수 |
+| `converting` | 변환 중 |
 | `draft` | 확인 필요 항목 없음, 승인 전 |
 | `needs_review` | 확인 필요 항목이 있거나 자동 정리 실패(`error` 확인) |
 | `approved` | 승인됨 |
@@ -129,7 +138,7 @@
 
 **프런트가 주의할 점**
 - 스캔 PDF나 지원하지 않는 형식도 **응답은 201**이고 `status`가 `unreadable`로 옵니다. 상태 코드만 보고 성공으로 처리하면 안 됩니다.
-- 추출과 정리가 끝난 뒤에 응답이 옵니다. 진행률(%)을 알려 주는 API는 없으니 "처리 중" 표시만 가능합니다.
+- `background`를 쓰지 않으면 추출과 정리가 끝난 뒤에 응답이 옵니다. 진행률(%)을 알려 주는 API는 없으니 "처리 중" 표시만 가능합니다.
 
 ### 4-3. 작업 단계 검수
 
@@ -145,8 +154,11 @@
 - **항목 하나가 아니라 전체 단계(1~32개)를 한꺼번에 보냅니다.** 응답은 바뀐 지침서 상세입니다.
 - `revision`은 마지막으로 받은 값을 보냅니다. 저장할 때마다 1씩 늘고, 값이 다르면 "다른 변경이 저장됐습니다" 오류가 납니다.
 - `issues`가 확인 필요 문구 목록입니다. 해결한 문구는 프런트가 빼서 보내고, 서버는 다시 검사해 남은 문제를 추가합니다.
-- `quote`는 `locator` 위치의 원문에 실제로 있어야 합니다. 부품·공구·규격 같은 값과 제목·설명의 수치도 `quote` 안에 있어야 합니다. **값을 바꾸면 근거 문장도 같이 바꿔야 합니다.**
-- 승인(`approve: true`)하려면 모든 `issues`가 비어 있고 `ordered: true`인 단계가 2개 이상이어야 합니다.
+- `quote`는 `locator` 위치의 원문에 실제로 있어야 합니다. 부품·공구·규격 같은 값과 제목·설명의 수치도 `quote` 안에 있어야 합니다. **값을 바꾸면 근거 문장도 같이 바꾸거나, 사유를 적고 확정해야 합니다.**
+- 근거에 없는 값이면 422와 함께 `code: "source_mismatch"`, `mismatches: [{ step, title, value, message }]`가 옵니다(`step`은 1부터). 그래도 쓰려면 그 단계의 `confirmed`에 `{ "값": "사유" }`를 넣어 다시 보냅니다. 사유·사람·시각은 검수 기록에 남습니다.
+- 보류는 단계의 `holds`에 `{ "확인 문구": "사유" }`로 보냅니다. 문구는 같은 단계의 `issues`에 있어야 합니다.
+- 승인(`approve: true`)하려면 모든 `issues`가 비어 있고 `ordered: true`인 단계가 2개 이상이어야 합니다. `without_held: true`를 함께 보내면 보류한 단계만 빼고 승인합니다. 수치 항목이 보류로 남으면 게시할 수 없습니다.
+- 작업은 올린 관리자 본인만 볼 수 있고, 다른 사람에게는 404입니다. 올린 사람 기록이 없는 예전 자료는 모든 관리자가 봅니다.
 - `image`는 `assets`의 사진 이름, `roi`는 작업 위치 `[x, y, 너비, 높이]`(0~1 비율)입니다.
 - 저장하면 그 지침서로 만든 기존 강좌는 `stale`(재검토)로 바뀝니다. 게시 중인 강좌도 포함됩니다.
 
@@ -186,6 +198,20 @@
 교육 담당자와 학습자에게는 정답(`correct`, `explanation`, `order`)과 `items`를 보내지 않습니다.
 
 **POST /api/courses/{id}/publish**: 영상·퀴즈·게임이 모두 `ready`여야 합니다. 같은 지침서의 이전 게시본은 자동으로 `stale`이 됩니다.
+게시 직전에 승인본을 원문과 다시 대조하고, 저장된 콘텐츠와 영상 파일을 승인본과 다시 맞춰 봅니다. 거절하면 422와 함께 아래 `code`·`action`을 보냅니다.
+
+| code | action | 원인 |
+| --- | --- | --- |
+| `course_state` | `reload` | 미리보기(`review`) 상태가 아님 (이미 게시됨 등) |
+| `approval_missing`, `approval_invalid` | `reapprove` | 현재 리비전의 승인 기록이 없거나 읽을 수 없음 |
+| `approval_changed` | `reapprove` | 승인 이후 작업 단계가 바뀜 |
+| `source_recheck_failed` | `reapprove` | 현재 검수 기준으로 원문을 다시 대조하니 확인 항목이 생김 (승인 뒤 규칙이 강화된 경우 포함). `detail`에 단계와 항목을 적음 |
+| `content_outdated` | `regenerate` | 이전 형식(`schema_version` 없음) 또는 예전 승인본으로 만든 자료 |
+| `content_incomplete` | `generate` | 영상·퀴즈·미니게임 중 빠진 것이 있음 |
+| `content_mismatch` | `regenerate` | 저장된 콘텐츠·학습 단계가 승인본과 다름 |
+| `video_missing` | `regenerate` | 영상 파일이 없거나, 이 강좌·같은 승인본의 강좌가 아닌 자료를 가리킴 |
+
+`reapprove`는 내용 확인을 다시 승인한 뒤 새로 생성, `regenerate`는 같은 승인본에서 다시 생성하라는 뜻입니다.
 
 ### 4-5. 채점
 
