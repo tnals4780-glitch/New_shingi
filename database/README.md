@@ -25,6 +25,7 @@ database/
 │     ├─ postgres.py, cli.py
 │     ├─ accounts.py, roster.py, exchange.py
 │     └─ sync_training.py (사원 계정 → 교육 계정)
+├─ rollback/ (012·003 무손실 되돌리기 SQL, 이관 번호에 포함하지 않음)
 └─ migrations/
    ├─ sqlite/ (교육 서버가 번호순 적용, 012_key_names.sql까지)
    └─ postgresql/
@@ -133,9 +134,19 @@ FROM users WHERE email_key IN (
 
 - 유지한 이름: users.username, password_resets.token, media_cleanup.asset, users.directory_account_id, 공통 칼럼(`created`, `created_at`, `status`, `revision`, `error`, `digest`, `name`, `code`). 같은 이름의 공통 칼럼은 테이블명세서에서 "<표> 상태"처럼 논리명으로 구분합니다.
 - API 응답 키는 바꾸지 않았습니다. 저장소 SQL은 `manual_id AS id`, `course_id AS course`처럼 별칭을 써서 이전 키와 순서를 돌려줍니다(`database/db/training.py`의 `*_COLUMNS`). `tests/integration/test_api_contract.py`가 main(bcdca4f)에서 만든 키 스냅숏과 비교합니다.
-- 적용: 서버와 동기화 작업을 멈추고 `WISYNC_DATA_DIR` 전체를 백업한 뒤 새 코드로 서버를 기동합니다. 기동하면 한 트랜잭션에서 012를 적용하고 `user_version`을 12로 올립니다. 반복 기동해도 다시 적용하지 않습니다.
-- 복구: 이전 코드는 버전 12 DB를 열지 않습니다(`지원하지 않는 SQLite 버전`). 이전 버전으로 돌아갈 때는 서버를 멈추고 현재 폴더를 따로 보존한 뒤 백업 전체와 이전 코드를 함께 복원합니다. 백업 이후 변경분은 별도로 대조하세요.
-- 함께 배포: 같은 데이터 폴더를 여는 서버, `scripts.migrate_scenes`, PostgreSQL 003과 `sync_training`은 같은 버전 코드를 씁니다. `scripts.check_scenes`는 읽기 전용이라 업그레이드 전(v11)과 후(v12) DB를 모두 읽습니다.
+- 적용 순서(SQLite 012와 PostgreSQL 003을 같은 점검 시간에 함께 적용)
+  1. 같은 데이터 폴더를 여는 **모든 이전 버전 프로세스**를 멈추고 멈춘 것을 확인합니다. 교육 서버(모든 인스턴스), 예약된 `sync_training`, `scripts.migrate_scenes`, 디렉터리 CLI가 해당됩니다. 새 코드의 프로세스(`migrate_scenes`, 두 번째 서버 등)가 Repository를 여는 순간 012가 적용되므로, 이전 서버가 살아 있으면 그 서버의 모든 조회가 `no such column` 오류로 멈춥니다(데이터는 손상되지 않음).
+  2. 두 저장소를 백업합니다. `WISYNC_DATA_DIR` 전체(training.sqlite, WAL, 미디어)와 `pg_dump -n wisync`입니다.
+  3. PostgreSQL: 스키마 소유자로 `python -m database.db.directory.cli migrate`를 실행해 003을 적용합니다. 운영자 역할을 쓰면 새 `grants/directory.sql`, `grants/exchange.sql`을 다시 실행합니다(기존 열 권한은 이름 변경을 따라가므로 선택 사항입니다).
+  4. 새 코드로 교육 서버를 기동합니다. 한 트랜잭션에서 012를 적용하고 `user_version`을 12로 올립니다. 반복 기동해도 다시 적용하지 않습니다. 아래 확인 SQL을 실행합니다.
+  5. 새 코드로 `sync_training` 예약과 디렉터리 CLI 사용을 재개합니다.
+- 되돌리기 1순위(무손실 역방향 이름 변경): 012와 003은 이름만 바꿨으므로 이름을 되돌리면 **행을 하나도 잃지 않고** 업그레이드 뒤에 쌓인 업로드·검수·학습 기록도 그대로 남습니다. 012 이후 다른 스키마 변경(013 등)을 적용하지 않은 경우에만 씁니다.
+  1. 위 1번처럼 새 코드의 모든 프로세스를 멈추고 2번처럼 현재 상태를 한 번 더 백업합니다.
+  2. SQLite: `PRAGMA user_version`이 12인지 확인한 뒤 저장소 루트에서 `python -c "import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.executescript(open(sys.argv[2],encoding='utf-8').read()); db.close()" "<WISYNC_DATA_DIR>\training.sqlite" database\rollback\sqlite_012_down.sql`을 실행합니다. 스크립트는 한 트랜잭션에서 14개 칼럼 이름을 되돌리고 `user_version`을 11로 낮춥니다. 중간에 실패하면 아무것도 바뀌지 않습니다. 결과는 v11과 CREATE 문까지 같습니다(`tests/integration/test_key_rename.py`가 검증).
+  3. PostgreSQL: 스키마 소유자로 `psql -v ON_ERROR_STOP=1 -f database/rollback/postgresql_003_down.sql`을 실행합니다. 6개 칼럼 이름을 되돌리고 `schema_migrations`의 003 기록 한 줄만 지웁니다. 업무 행, 열 권한, 시퀀스는 그대로입니다.
+  4. 확인 SQL로 `user_version` 11, integrity_check ok, foreign_key_check 빈 결과를 확인하고 이전 코드(bcdca4f)로 서버·동기화·CLI를 전환합니다.
+- 되돌리기 2순위(백업 복원): 역방향 스크립트를 쓸 수 없을 때만 씁니다. 백업 이후 변경분은 잃으므로 현재 폴더와 현재 DB를 따로 보존해 대조합니다. SQLite는 데이터 폴더 전체를 백업으로 바꾸고, PostgreSQL은 [사원 디렉터리 문서](../PM/docs/EMPLOYEE_DIRECTORY.md)의 백업 복원 절차를 따릅니다. 이전 코드는 버전 12 DB를 열지 않습니다(`지원하지 않는 SQLite 버전`).
+- `scripts.check_scenes`는 읽기 전용이라 업그레이드 전(v11)과 후(v12) DB를 모두 읽습니다.
 - 외부 SQL 도구나 보고서 쿼리가 이전 칼럼 이름을 쓰면 새 이름으로 바꿔야 합니다.
 - 확인 SQL: `PRAGMA user_version;`(12), `PRAGMA integrity_check;`(ok), `PRAGMA foreign_key_check;`(빈 결과)
 
