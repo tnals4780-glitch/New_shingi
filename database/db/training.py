@@ -11,7 +11,19 @@ from pathlib import Path
 MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
 
 
-LATEST_VERSION = 11
+LATEST_VERSION = 12
+
+# 012부터 PK·FK 칼럼은 manual_id·course_id 등이다. 화면·API가 받는 키는 이전 이름 그대로 둔다.
+# SELECT * 대신 아래 목록을 써서 칼럼 순서와 응답 키를 이전과 같게 맞춘다.
+MANUAL_COLUMNS = '''manual_id AS id, family, version, process, filename, source, sections, outline, assets, status,
+    mode, revision, error, created, reviewed, revision_date, kept_from, downloaded, extended, warned,
+    owner_username AS owner'''
+COURSE_COLUMNS = '''{0}.course_id AS id, {0}.manual_id AS manual, {0}.revision, {0}.status, {0}.body, {0}.error,
+    {0}.created, {0}.generated, {0}.published'''
+RESULT_COLUMNS = '''{0}.result_id AS id, {0}.username, {0}.course_id AS course, {0}.kind, {0}.score, {0}.total,
+    {0}.details, {0}.created'''
+REQUEST_COLUMNS = '''{0}.publication_request_id AS id, {0}.manual_id AS manual, {0}.revision,
+    {0}.requester_username AS requester, {0}.status, {0}.created, {0}.course_id AS course'''
 
 
 def migration_files():
@@ -163,15 +175,15 @@ class Repository:
             return [self.decode(row, keys) for row in db.execute(sql, args)]
 
     def manual(self, key):
-        return self.one('SELECT * FROM manuals WHERE id=?', (key,), ('sections', 'outline', 'assets'))
+        return self.one(f'SELECT {MANUAL_COLUMNS} FROM manuals WHERE manual_id=?', (key,), ('sections', 'outline', 'assets'))
 
     def search_manuals(self, query, owner=None):
         # owner를 주면 그 관리자가 올린 지침서(와 올린 사람 기록이 없는 예전 자료)만 찾는다.
         # Label-only catalog for educators. Source files and extracted values stay private.
         documents = self.many('''
-            SELECT m.id, m.process, m.version, m.outline, c.id AS course
-            FROM manuals m LEFT JOIN courses c ON c.manual=m.id AND c.status='published'
-            WHERE m.status='approved' AND (? IS NULL OR m.owner IN (?, '')) AND NOT EXISTS (
+            SELECT m.manual_id AS id, m.process, m.version, m.outline, c.course_id AS course
+            FROM manuals m LEFT JOIN courses c ON c.manual_id=m.manual_id AND c.status='published'
+            WHERE m.status='approved' AND (? IS NULL OR m.owner_username IN (?, '')) AND NOT EXISTS (
                 SELECT 1 FROM manuals next WHERE next.family=m.family
                     AND next.created>m.created AND next.status='approved'
             ) ORDER BY m.created DESC
@@ -184,8 +196,10 @@ class Repository:
         return rows
 
     def course(self, key):
-        return self.one('''SELECT c.*, m.process, m.version, m.family, m.reviewed, m.mode, m.owner
-                           FROM courses c JOIN manuals m ON m.id=c.manual WHERE c.id=?''', (key,), ('body',))
+        return self.one(f'''SELECT {COURSE_COLUMNS.format('c')}, m.process, m.version, m.family, m.reviewed, m.mode,
+                            m.owner_username AS owner
+                            FROM courses c JOIN manuals m ON m.manual_id=c.manual_id WHERE c.course_id=?''',
+                        (key,), ('body',))
 
     def execute(self, sql, args=()):
         with self.connect(write=True) as db:

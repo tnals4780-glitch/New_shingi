@@ -20,9 +20,13 @@ def check(directory):
         return
     try:
         with closing(sqlite3.connect(uri, uri=True)) as db:
-            active.update(row[0] for row in db.execute('SELECT id FROM manuals'))
+            # 012 이전 DB(업그레이드 전 점검)는 id·manual, 이후는 manual_id·course_id 칼럼이다.
+            renamed = db.execute('PRAGMA user_version').fetchone()[0] >= 12
+            manual_key, course_key, course_manual = (
+                ('manual_id', 'course_id', 'manual_id') if renamed else ('id', 'id', 'manual'))
+            active.update(row[0] for row in db.execute(f'SELECT {manual_key} FROM manuals'))
             for key, status, raw, manual, revision in db.execute(
-                    'SELECT id,status,body,manual,revision FROM courses'):
+                    f'SELECT {course_key},status,body,{course_manual},revision FROM courses'):
                 if status == 'generating':
                     active.add(key)
                 try:
@@ -33,7 +37,7 @@ def check(directory):
                         continue
                     asset = body.get('video_asset', key)
                     folder = scenes.folder(root, asset)
-                    if not db.execute('SELECT 1 FROM courses WHERE id=? AND manual=? AND revision=?',
+                    if not db.execute(f'SELECT 1 FROM courses WHERE {course_key}=? AND {course_manual}=? AND revision=?',
                                       (asset, manual, revision)).fetchone():
                         raise ValueError('asset mismatch')
                     active.add(asset)

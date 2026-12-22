@@ -17,7 +17,7 @@ HEAD = ['일시', '사람', '한 일', '단계', '작업', '확인 항목', '이
 
 def add(db, manual, revision, username, action, *, number=None, step=None, **values):
     step = step or {}
-    db.execute('''INSERT INTO review_log (manual,revision,created,username,action,step,title,item,old_value,new_value,reason,locator)
+    db.execute('''INSERT INTO review_log (manual_id,revision,created,actor_username,action,step,title,item,old_value,new_value,reason,locator)
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                (manual, revision, time.time(), username, action, number, step.get('title', ''), values.get('item', ''),
                 values.get('old', ''), values.get('new', ''), values.get('reason', ''), step.get('locator', '')))
@@ -80,8 +80,8 @@ def record(db, manual, revision, username, old, new, *, approve=False):
 
 
 def rows(repo, manual):
-    return repo.many('''SELECT revision,created,username,action,step,title,item,old_value,new_value,reason,locator
-                        FROM review_log WHERE manual=? ORDER BY id''', (manual,))
+    return repo.many('''SELECT revision,created,actor_username AS username,action,step,title,item,old_value,new_value,
+                        reason,locator FROM review_log WHERE manual_id=? ORDER BY review_log_id''', (manual,))
 
 
 def guard(value):
