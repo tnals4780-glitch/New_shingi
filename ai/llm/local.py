@@ -4,11 +4,17 @@ import base64
 import json
 import math
 import re
+import threading
 from pathlib import Path
 from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel
+
+from ai.llm.pdf_retrieval import (
+    STEP_PROMPT, ground_pdf_step_spans, merge_pdf_step_recovery, missing_numbered_step_input,
+    prepare_pdf_step_input,
+)
 
 Result = TypeVar("Result", bound=BaseModel)
 
@@ -39,6 +45,21 @@ class LocalModel:
         self.model = model
         self.timeout = timeout
         self._transport = transport
+        self._usage = threading.local()
+
+    def last_usage(self) -> dict | None:
+        """Token counts of this thread's latest chat response, for callers that check truncation."""
+        return getattr(self._usage, "value", None)
+
+    def _record_usage(self, body: dict, payload: dict) -> None:
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+        self._usage.value = {
+            "prompt_eval_count": body.get("prompt_eval_count", usage.get("prompt_tokens")),
+            "eval_count": body.get("eval_count", usage.get("completion_tokens")),
+            "done_reason": body.get("done_reason", (body.get("choices") or [{}])[0].get("finish_reason")
+                                    if isinstance(body.get("choices"), list) else None),
+            "num_ctx": (payload.get("options") or {}).get("num_ctx"),
+        }
 
     def _payload(self, messages: list[dict], schema: dict | None) -> dict:
         body = {"model": self.model, "messages": messages, "temperature": 0, "stream": False}
@@ -75,9 +96,14 @@ class LocalModel:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         if images:
             messages[1]["images"] = [base64.b64encode(image).decode("ascii") for image in images]
-        response = self._send("POST", self.endpoint, timeout=self.timeout, json=self._payload(messages, schema))
+        payload = self._payload(messages, schema)
+        self._usage.value = None
+        response = self._send("POST", self.endpoint, timeout=self.timeout, json=payload)
         try:
-            text = self._content(response.json())
+            body = response.json()
+            if isinstance(body, dict):
+                self._record_usage(body, payload)
+            text = self._content(body)
         except LocalModelError:
             raise
         except (KeyError, TypeError, IndexError, AttributeError, ValueError):
@@ -91,6 +117,22 @@ class LocalModel:
 
     def run(self, prompt: Path, data: Any, schema: type[Result]) -> Result:
         """Pass source data only as a user message. Prompt paths are application-owned."""
+        if prompt != STEP_PROMPT:
+            return self._run_structured(prompt, data, schema)
+        data, blocked_starts = prepare_pdf_step_input(data)
+        if not data["lines"]:
+            return schema.model_validate({"steps": []}, strict=True)
+        result = self._run_structured(prompt, data, schema)
+        steps = ground_pdf_step_spans(result.steps, data, blocked_starts)
+        if retry := missing_numbered_step_input(steps, data):
+            retry, retry_blocked = prepare_pdf_step_input(retry)
+        if retry and retry["lines"]:
+            prompted = self._run_structured(prompt, retry, schema)
+            recovered = ground_pdf_step_spans(prompted.steps, retry, retry_blocked)
+            steps = merge_pdf_step_recovery(steps, recovered, retry)
+        return result.model_copy(update={"steps": steps})
+
+    def _run_structured(self, prompt: Path, data: Any, schema: type[Result]) -> Result:
         try:
             system = prompt.read_text(encoding="utf-8-sig")
             user = json.dumps(data, ensure_ascii=False, allow_nan=False)
