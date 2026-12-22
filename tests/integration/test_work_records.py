@@ -101,7 +101,7 @@ class Records(unittest.TestCase):
                                   files={'file': ('a.txt', SOURCE.encode(), 'text/plain')})):
             self.assertEqual(reply.status_code, 404, reply.text)
         self.assertEqual([row['id'] for row in self.client.get('/api/manuals').json()], [doc['id']])
-        self.training.repo.execute("UPDATE manuals SET owner=''")
+        self.training.repo.execute("UPDATE manuals SET owner_username=''")
         self.assertEqual(len(second.get('/api/manuals').json()), 1)
 
     def test_mail_goes_to_the_uploader_only(self):
@@ -163,7 +163,7 @@ class Records(unittest.TestCase):
         repo = self.training.repo
         waiting = documents.begin(repo, '공정', '1', 'a.txt', SOURCE.encode(), owner='admin')
         broken = documents.begin(repo, '공정', '2', 'a.txt', SOURCE.encode(), owner='admin')
-        repo.execute("UPDATE manuals SET status='converting' WHERE id=?", (broken,))
+        repo.execute("UPDATE manuals SET status='converting' WHERE manual_id=?", (broken,))
         with TestClient(create_app()) as again:
             again.post('/api/login', json={'username': 'admin', 'password': self.flow.admin_password}).raise_for_status()
             self.client = again

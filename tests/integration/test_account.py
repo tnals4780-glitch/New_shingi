@@ -64,8 +64,8 @@ class Account(unittest.TestCase):
         doc = self.admin.post('/api/manuals/sample').json()
         repo = self.admin.app.state.training.repo
         with repo.connect(write=True) as db:
-            db.execute("UPDATE manuals SET status='approved' WHERE id=?", (doc['id'],))
-            db.execute("""INSERT INTO courses(id, manual, revision, status, body, created)
+            db.execute("UPDATE manuals SET status='approved' WHERE manual_id=?", (doc['id'],))
+            db.execute("""INSERT INTO courses(course_id, manual_id, revision, status, body, created)
                           VALUES('c1', ?, ?, 'review', '{"items": {"video": {"status": "ready"}}}', 0)""",
                        (doc['id'], doc['revision']))
         reply = self.admin.get('/api/courses/c1/checks')
@@ -117,7 +117,7 @@ class Mail(Account):
         from Back_end.app.training import retention
         training = self.admin.app.state.training
         doc = self.admin.post('/api/manuals/sample').json()
-        training.repo.execute('UPDATE manuals SET created=? WHERE id=?', (time.time() - 6.5 * 86400, doc['id']))
+        training.repo.execute('UPDATE manuals SET created=? WHERE manual_id=?', (time.time() - 6.5 * 86400, doc['id']))
         retention.sweep(training)
         retention.sweep(training)
         text = self.outbox()

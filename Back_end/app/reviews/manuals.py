@@ -147,29 +147,29 @@ def review(repo, files, manual, body, username=''):
     reviewed = time.time() if body.approve else None
     revision = body.revision + 1
     with repo.connect(write=True) as db:
-        newer = db.execute("SELECT id FROM manuals WHERE family=? AND created>? AND status='approved'",
+        newer = db.execute("SELECT manual_id FROM manuals WHERE family=? AND created>? AND status='approved'",
                            (manual['family'], manual['created'])).fetchone()
         if newer:
             raise InputError('이미 승인된 후속 개정본이 있습니다.')
-        changed = db.execute('UPDATE manuals SET outline=?, status=?, error=?, revision=revision+1, reviewed=? WHERE id=? AND revision=?',
+        changed = db.execute('UPDATE manuals SET outline=?, status=?, error=?, revision=revision+1, reviewed=? WHERE manual_id=? AND revision=?',
                              (dump(steps), status, '', reviewed, manual['id'], body.revision))
         if changed.rowcount != 1:
             raise InputError('다른 변경이 저장됐습니다. 화면을 새로고침해 주세요.')
         log.record(db, manual['id'], revision, username, manual['outline'], steps, approve=body.approve)
-        db.execute("UPDATE courses SET status='stale' WHERE manual=? AND status IN ('review','published','generating')", (manual['id'],))
+        db.execute("UPDATE courses SET status='stale' WHERE manual_id=? AND status IN ('review','published','generating')", (manual['id'],))
         db.execute(
-            "UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual=?",
+            "UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual_id=?",
             (manual['id'],))
         if body.approve:
-            db.execute('INSERT INTO approved_snapshots VALUES (?,?,?,?)',
+            db.execute('INSERT INTO approved_snapshots (manual_id, revision, outline, created) VALUES (?,?,?,?)',
                        (manual['id'], revision, dump(steps), reviewed))
             db.execute(
-                '''UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual IN
-                   (SELECT id FROM manuals WHERE family=? AND created<?)''',
+                '''UPDATE publication_requests SET status='superseded' WHERE status='pending' AND manual_id IN
+                   (SELECT manual_id FROM manuals WHERE family=? AND created<?)''',
                 (manual['family'], manual['created']))
             # MVP courses cover all approved steps and pin their source revision.
             db.execute("""UPDATE courses SET status='stale' WHERE status IN ('review','published','generating')
-                          AND manual IN (SELECT id FROM manuals WHERE family=? AND created<?)""",
+                          AND manual_id IN (SELECT manual_id FROM manuals WHERE family=? AND created<?)""",
                        (manual['family'], manual['created']))
             save_analysis(approved_analysis_path(files, manual['id'], revision),
                           approved_payload(manual, revision, reviewed, steps))

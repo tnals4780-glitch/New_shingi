@@ -13,9 +13,9 @@ from database.db.training import invalidate_resets
 
 
 ROSTER = """
-SELECT a.id, e.employee_number, a.status='active' AND e.employment_status='employed' AS active,
-       ARRAY(SELECT role_code FROM wisync.account_roles WHERE account_id=a.id) AS roles
-FROM wisync.user_accounts a JOIN wisync.employees e ON e.id=a.employee_id ORDER BY a.id
+SELECT a.account_id, e.employee_number, a.status='active' AND e.employment_status='employed' AS active,
+       ARRAY(SELECT r.role_code FROM wisync.account_roles r WHERE r.account_id=a.account_id) AS roles
+FROM wisync.user_accounts a JOIN wisync.employees e ON e.employee_id=a.employee_id ORDER BY a.account_id
 """
 
 
@@ -38,7 +38,7 @@ def apply_rows(db, rows):
     linked = dict(db.execute('SELECT directory_account_id, username FROM users WHERE directory_account_id IS NOT NULL'))
     conflicts = 0
     for row in rows:
-        key, name = row['id'], row['employee_number']
+        key, name = row['account_id'], row['employee_number']
         role = next((r for r in ('admin', 'educator', 'learner') if r in row['roles']), None)
         if not supported_number(name) or (key in linked and linked[key] != name):
             conflicts += 1

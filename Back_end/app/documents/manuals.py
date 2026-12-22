@@ -42,7 +42,8 @@ def begin(repo, process, version, filename, source, previous=None, *, mode='demo
         raise LookupError('이전 개정본을 찾을 수 없습니다.')
     try:
         with repo.connect(write=True) as db:
-            db.execute('''INSERT INTO manuals (id,family,version,process,filename,source,sections,outline,assets,status,mode,created,revision_date,owner)
+            db.execute('''INSERT INTO manuals (manual_id,family,version,process,filename,source,sections,outline,assets,status,mode,created,
+                                               revision_date,owner_username)
                           VALUES (?,?,?,?,?,?,'[]','[]','[]','waiting',?,?,?,?)''',
                        (key, old['family'] if old else key, version, old['process'] if old else process, filename, source,
                         mode, created, revision_date, owner))
@@ -55,7 +56,7 @@ def begin(repo, process, version, filename, source, previous=None, *, mode='demo
 
 def convert(repo, files, model, key, *, vision=None):
     """대기 중인 지침서 하나를 정리한다. 그사이 지워졌으면 False."""
-    if not repo.execute("UPDATE manuals SET status='converting' WHERE id=? AND status='waiting'", (key,)):
+    if not repo.execute("UPDATE manuals SET status='converting' WHERE manual_id=? AND status='waiting'", (key,)):
         return False
     manual = repo.manual(key)
     if not manual:
@@ -111,7 +112,7 @@ def convert(repo, files, model, key, *, vision=None):
     except InputError as exc:
         status, error = 'unreadable', str(exc)
     saved = repo.execute("""UPDATE manuals SET sections=?, outline=?, assets=?, status=?, mode=?, error=?
-                            WHERE id=? AND status='converting'""",
+                            WHERE manual_id=? AND status='converting'""",
                          (dump(sections), dump(steps), dump(assets), status, 'local' if model else 'demo', error, key))
     if not saved:  # 변환하는 동안 사용자가 작업을 지웠다.
         rmtree(folder, ignore_errors=True)
@@ -127,8 +128,8 @@ def upload(repo, files, model, process, version, filename, source, previous=None
         convert(repo, files, model, key, vision=vision)
     except BaseException:
         with repo.connect(write=True) as db:
-            db.execute('DELETE FROM review_log WHERE manual=?', (key,))
-            db.execute('DELETE FROM manuals WHERE id=?', (key,))
+            db.execute('DELETE FROM review_log WHERE manual_id=?', (key,))
+            db.execute('DELETE FROM manuals WHERE manual_id=?', (key,))
         rmtree(files / key, ignore_errors=True)
         raise
     return key

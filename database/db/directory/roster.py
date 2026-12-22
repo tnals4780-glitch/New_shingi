@@ -49,11 +49,11 @@ def make_plan(db, entries, employee_width, department_width):
     """행별 추가·수정·변경 없음 계획과 검수 사유 목록을 만듭니다. DB는 바꾸지 않습니다."""
     valid = [data for _, data in entries if data]
     departments = {row['code']: row for row in db.execute(
-        'SELECT id, code, active FROM wisync.departments WHERE code = ANY(%s)',
+        'SELECT department_id, code, active FROM wisync.departments WHERE code = ANY(%s)',
         ([data['department_code'] for data in valid],))}
     employees = {row['employee_number']: row for row in db.execute(
-        '''SELECT e.id, e.employee_number, e.name, e.department_id, a.login_id
-           FROM wisync.employees e LEFT JOIN wisync.user_accounts a ON a.employee_id=e.id
+        '''SELECT e.employee_id, e.employee_number, e.name, e.department_id, a.login_id
+           FROM wisync.employees e LEFT JOIN wisync.user_accounts a ON a.employee_id=e.employee_id
            WHERE e.employee_number = ANY(%s)''',
         ([data['employee_number'] for data in valid],))}
     suggestions = {}
@@ -79,8 +79,8 @@ def make_plan(db, entries, employee_width, department_width):
             issues.extend(found)
             continue
         old = employees.get(data['employee_number'])
-        department_id = departments[data['department_code']]['id']
-        prior = None if not old else (old['id'], old['name'], old['department_id'], old['login_id'])
+        department_id = departments[data['department_code']]['department_id']
+        prior = None if not old else (old['employee_id'], old['name'], old['department_id'], old['login_id'])
         fields = [] if old is None else [
             key for key, new in (('name', data['name']), ('department_id', department_id))
             if old[key] != new
@@ -115,7 +115,7 @@ def row_issues(line, data, context):
         return
     old = context['employees'].get(data['employee_number'])
     occupied = context['occupied']
-    if context['logins'][login] > 1 or (login in occupied and (not old or occupied[login] != old['id'])):
+    if context['logins'][login] > 1 or (login in occupied and (not old or occupied[login] != old['employee_id'])):
         yield '로그인 아이디가 중복됩니다.'
     if old and old['login_id'] and old['login_id'] != login:
         yield '기존 계정 아이디와 다릅니다. 계정 변경은 별도 절차를 사용하세요.'
@@ -169,7 +169,7 @@ def apply_plan(db, changes, issues, file_hash, result):
     batch = db.execute('''
         INSERT INTO wisync.employee_import_batches
             (file_sha256, status, inserted_count, updated_count, unchanged_count, error_count)
-        VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
+        VALUES (%s, %s, %s, %s, %s, %s) RETURNING import_batch_id
     ''', (file_hash, status, applied['insert'], applied['update'], applied['unchanged'],
           len(issues))).fetchone()
-    return {**result, 'status': status, 'batch_id': batch['id']}
+    return {**result, 'status': status, 'batch_id': batch['import_batch_id']}

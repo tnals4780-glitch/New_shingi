@@ -37,7 +37,9 @@ PostgreSQL에 사원·부서·계정을 두고, 기업마다 다른 인사 시�
 
 - 마이그레이션은 앞으로만 진행합니다. 적용한 파일을 고치면 `migrate`가 중단합니다. 그래서 `.gitattributes`에서 이 폴더의 `.sql`은 줄바꿈 변환을 끕니다.
 - 반영은 배치 전체를 한 트랜잭션으로 처리합니다. 중간에 실패하면 모두 취소되고, 오류가 한 행이라도 있으면 아무 행도 반영하지 않습니다.
-- 복구: 이 스키마에는 신규 객체만 있으므로 `DROP SCHEMA wisync CASCADE`로 이전 상태로 돌아갑니다. 운영 중 잘못 반영한 경우에는 자동으로 되돌리지 않습니다. 정정 배치를 만들거나 백업(`pg_dump -n wisync`)을 격리된 DB에 복원해 대조합니다.
+- 최초 설치 취소: 001을 처음 적용했고 아직 사원·계정 데이터를 넣지 않은 **빈 DB에서만** `DROP SCHEMA wisync CASCADE`로 설치를 취소할 수 있습니다. 운영 중인 DB에서 실행하면 사원·계정·반입 이력이 모두 지워지므로 실행하지 않습니다.
+- 운영 중 복구: 잘못 반영한 배치는 자동으로 되돌리지 않습니다. 정정 배치를 만들거나 백업(`pg_dump -n wisync`)을 격리된 DB에 복원해 대조합니다. 백업으로 전환해야 하면 쓰기 작업(교육 서버의 동기화, 디렉터리 CLI)을 모두 멈추고, 격리 DB에서 백업의 데이터와 권한을 확인하고, 백업 이후 변경분을 대조한 뒤 현재 스키마를 이름을 바꿔 보존(`ALTER SCHEMA wisync RENAME TO wisync_before_restore`)하고 백업을 복원합니다. 그다음 그 백업과 맞는 코드·SQLite 백업과 함께 전환합니다.
+- `003_key_names.sql`은 PK·FK 칼럼 이름만 바꿉니다(`departments.department_id`, `employees.employee_id`, `user_accounts.account_id`, `employee_import_batches.import_batch_id`, `exchange_receipt.import_batch_id`, `roles.role_code`). 행, FK, 열 권한, IDENTITY 시퀀스 이름(`*_id_seq`)은 그대로입니다. 적용 전에 `pg_dump -n wisync` 백업을 받습니다. 되돌릴 때는 무손실 역방향 스크립트 `database/rollback/postgresql_003_down.sql`을 1순위로 씁니다. 이 스크립트는 이름만 되돌리고 `schema_migrations`의 003 기록 한 줄만 지워 업무 행을 잃지 않습니다. 백업 복원은 위 운영 중 복구 절차를 따르는 2순위입니다. 003을 `DROP SCHEMA`로 되돌리지 않습니다. 적용·되돌리기 순서는 SQLite 012와 함께 [database/README.md](../../database/README.md)의 012 절을 따릅니다. 적용 후 `grants/directory.sql`을 다시 실행해도 됩니다. 이 파일은 새 열 이름을 씁니다. 디렉터리 CLI와 교육 동기화(`sync_training`)는 003을 적용한 코드와 함께 배포합니다.
 - 원본 WI-sync에서는 같은 파일이 `003_directory_exchange.sql`이었습니다. New_shingi에서는 교육 테이블(원본 002)을 옮기지 않아 `002`로 번호를 바꿨습니다. 원본 번호로 이미 적용한 DB에는 이 폴더를 그대로 적용하지 마세요.
 
 ## 기업별 파일 형식 (교환 버전 1)
@@ -115,4 +117,4 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 - 운영자는 본인 확인 후 sync로 재직 상태를 갱신합니다. 메일을 등록하지 않았거나 임시 암호를 잃어버린 활성 사원은 서버의 SQLite 쓰기 권한이 있는 운영자가 `python -m database.db.directory.sync_training reset-password`를 실행합니다. 사번을 입력하고 새 임시 암호를 두 번 입력한 후 본인에게만 안전하게 전달합니다.
 - init-password와 reset-password는 기존 세션과 재설정 링크를 무효화합니다. 사원은 로그인 화면에서 사번과 임시 암호를 입력한 후 다른 새 암호를 두 번 입력합니다. 변경이 완료되어야 세션이 발급됩니다. 재설정 후에도 첫 로그인 변경 규칙이 적용됩니다.
 - 사원은 자가 탈퇴할 수 없습니다. 디렉터리 CLI로 계정을 비활성화하거나 퇴사 처리한 후 즉시 sync를 실행합니다. 같은 사람이 쓰던 별도 로컬 계정은 자동 차단되지 않으므로 별도로 점검합니다.
-- 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(id, employee_id, status), employees(id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
+- 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(account_id, employee_id, status), employees(employee_id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
