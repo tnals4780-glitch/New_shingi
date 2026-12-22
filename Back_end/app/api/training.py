@@ -23,8 +23,10 @@ from Back_end.app.training import retention
 from Back_end.app.documents.manuals import ROOT, upload as register_manual
 from Back_end.app.reviews.manuals import review as review_manual
 from Back_end.app.documents.analysis_files import approved_analysis_path
-from Back_end.schemas.training import (Account, Answers, Forgot, Generate, Login, MailSettings, PasswordChange,
-                                      PasswordCheck, PasswordReset, Review)
+from Back_end.schemas.training import (Account, Answers, Forgot, Generate, Login, ManualQuestion, MailSettings,
+                                      PasswordChange, PasswordCheck, PasswordReset, Review)
+from ai.llm.local import LocalModelError
+from ai.llm.pdf_retrieval import answer_pdf_question_pages, describe_citation
 from Back_end.app.messaging import mail
 import hashlib
 from threading import Thread
@@ -432,6 +434,49 @@ def review(key: str, payload: Review, user=Depends(admin), training=Depends(serv
     except OSError:
         raise HTTPException(503, '승인본 JSON을 저장할 수 없습니다. 로컬 저장 경로를 확인하세요.') from None
     return public_manual(require_manual(training, key), training.files)
+
+
+QUESTION_BATCHES = 4  # Evidence batches answered per request; next_batch continues the rest.
+MODEL_ERRORS = {
+    'context': '모델 입력이 길어 잘렸을 수 있어 답을 쓰지 않았습니다. 질문을 좁혀 다시 시도해 주세요.',
+    'timeout': '로컬 모델 응답 시간이 초과됐습니다. 잠시 후 다시 시도해 주세요.',
+    'connection': '로컬 AI 서버에 연결할 수 없습니다. 모델 서버 상태를 확인해 주세요.',
+}
+
+
+@routes.post('/manuals/{key}/questions')
+def ask_manual(key: str, payload: ManualQuestion, user=Depends(admin), training=Depends(service)):
+    # 이 지침서에 저장된 원문(sections)과 분석 단계(outline)만 검색한다. 답은 원문 인용뿐이다.
+    document = require_manual(training, key)
+    if training.model is None:
+        raise HTTPException(409, '로컬 모델이 설정되지 않아 질문할 수 없습니다. (demo 모드)')
+    if safe_suffix(document['filename']) != '.pdf':
+        raise HTTPException(415, 'PDF로 등록한 지침서에만 질문할 수 있습니다.')
+    if document['status'] == 'unreadable' or not document['sections']:
+        raise HTTPException(409, '원문을 읽지 못한 지침서에는 질문할 수 없습니다.')
+    try:
+        result = answer_pdf_question_pages(document['sections'], payload.question, training.model,
+                                           start=payload.start, max_calls=QUESTION_BATCHES,
+                                           outline=document['outline'])
+    except LocalModelError as exc:
+        # 원문이 섞일 수 있는 모델 오류 내용은 응답에 넣지 않는다.
+        raise HTTPException(503, MODEL_ERRORS.get(exc.code, '로컬 모델 응답을 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.')) from None
+    except ValueError as exc:
+        raise InputError(str(exc)) from None
+    if result['next_batch'] is not None:
+        status = 'partial'
+    elif result['citations']:
+        status = 'answered'
+    elif result['omitted']:
+        status = 'partial'  # 너무 긴 근거만 있어 담당자가 원문을 직접 봐야 한다.
+    else:
+        status = 'no_evidence'
+    return {'status': status, 'question': payload.question,
+            'citations': [describe_citation(item) for item in result['citations']],
+            'omitted': result['omitted'], 'start': result['start'], 'next_batch': result['next_batch'],
+            'batches': result['batches'], 'remaining_batches': result['remaining_batches'],
+            'candidates': result['candidates'], 'remaining_candidates': result['remaining_candidates'],
+            'calls': result['calls'], 'model_selected': result['model_selected']}
 
 
 @routes.get('/studio-assets')

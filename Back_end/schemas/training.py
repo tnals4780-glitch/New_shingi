@@ -162,3 +162,9 @@ class GameContent(Model):
 class Health(BaseModel):
     status: Literal['ok']
     mode: Literal['local', 'demo']
+
+
+class ManualQuestion(Model):
+    """Question about one uploaded PDF manual. start is the evidence batch to continue from."""
+    question: str = Field(min_length=1, max_length=400)
+    start: int = Field(default=0, ge=0, le=10000)
