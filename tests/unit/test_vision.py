@@ -26,17 +26,17 @@ class VisionTests(unittest.TestCase):
             self.assertTrue(any(x <= cx <= x+w and y <= cy <= y+h for x,y,w,h in boxes))
 
     def test_only_labels_supported_by_source_are_retained(self):
-        self.assertEqual(source_labels(["DF1", "DF2", "4EA", "DF10"], "DF10 DF2 4EA"), ["DF2", "DF10"])
+        self.assertEqual(source_labels(["XX3", "XX4", "4EA", "XX30"], "XX30 XX4 4EA"), ["XX4", "XX30"])
 
     def test_schema_failure_retries_with_smaller_image(self):
         client = Mock()
         client.run_image.side_effect = [
             LocalModelError("schema", code="schema"),
-            VisualFinding(image_kind="cad", description="DF2 도면", labels=["DF2", "DF9"])
+            VisualFinding(image_kind="cad", description="XX4 도면", labels=["XX4", "XX8"])
         ]
-        result = inspect_image(client, marked_image(), source="DF2")
+        result = inspect_image(client, marked_image(), source="XX4")
         self.assertEqual(client.run_image.call_count, 2)
-        self.assertEqual(result["verified_labels"], ["DF2"])
+        self.assertEqual(result["verified_labels"], ["XX4"])
         self.assertEqual(result["image_kind"], "cad")
 
     def test_decode_minor_format_variations_without_inventing_values(self):
