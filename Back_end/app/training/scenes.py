@@ -14,7 +14,7 @@ def folder(root, asset):
         raise InputError('영상 식별자가 올바르지 않습니다.')
     target = root / asset
     for path in (root, target):
-        if path.is_symlink() or path.resolve() != path.absolute():
+        if path.is_symlink() or getattr(path, 'is_junction', lambda: False)() or path.resolve() != path.absolute():
             raise InputError('영상 폴더 링크는 허용하지 않습니다.')
     return target
 

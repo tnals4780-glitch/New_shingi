@@ -91,6 +91,7 @@ def create_app():
                                       windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
                                       encoding=encoding)
         app.state.sessions = SessionBook()
+        app.state.training.drain_cleanup()
         app.state.training.resume_waiting()
         cleaner = asyncio.create_task(clean_expired(app.state.training))
         try:

@@ -175,6 +175,21 @@ class Training:
                                f'"{document["process"]} · {document["version"]}" 변환이 끝났어요. 확인할 항목 {issues}개가 있어요. '
                                'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'])
 
+    def drain_cleanup(self):
+        for row in self.repo.many('SELECT asset FROM media_cleanup'):
+            key = row['asset']
+            try:
+                with self.repo.connect(write=True) as db:
+                    if db.execute("""SELECT 1 FROM courses WHERE id=? OR json_extract(body,'$.video_asset')=?
+                                     UNION ALL SELECT 1 FROM manuals WHERE id=?""", (key, key, key)).fetchone():
+                        continue
+                    target = scenes.folder(self.files, key)
+                    if target.exists():
+                        rmtree(target)
+                    db.execute('DELETE FROM media_cleanup WHERE asset=?', (key,))
+            except (OSError, ValueError, RuntimeError):
+                LOGGER.warning('Media cleanup deferred: %s', key)
+
     def delete_manual(self, manual_id):
         """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
         with self.repo.connect(write=True) as db:
@@ -189,8 +204,9 @@ class Training:
             db.execute('DELETE FROM approved_snapshots WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM review_log WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM manuals WHERE id=?', (manual_id,))
-        for key in (manual_id, *courses):
-            rmtree(self.files / key, ignore_errors=True)
+            db.executemany('INSERT OR IGNORE INTO media_cleanup VALUES (?,?)',
+                           [(key, time.time()) for key in (manual_id, *courses)])
+        self.drain_cleanup()
         return {'ok': True, 'courses': len(courses)}
 
     def queue(self, manual, options):
@@ -237,7 +253,12 @@ class Training:
                     for field in CONTENT_FIELDS[other]:
                         if field in base['body']:
                             body[field] = base['body'][field]
-            if 'scenes' in body:
+            if 'scene_file' in body:
+                body.setdefault('video_asset', options.base)
+                self.restore_scenes(db, {'id': options.base, 'manual': manual['id'],
+                                         'revision': manual['revision']}, body.copy())
+                body.pop('scenes', None)
+            elif 'scenes' in body:
                 asset = body.setdefault('video_asset', options.base)
                 self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
                 body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
@@ -249,6 +270,12 @@ class Training:
                        (key, manual['id'], manual['revision'], 'generating', dump(body), time.time()))
         self.executor.submit(self.produce, key, manual, body, kinds, options.steps, selected, document)
         return key
+
+    def discard_video(self, key):
+        try:
+            rmtree(scenes.folder(self.files, key), ignore_errors=True)
+        except (OSError, RuntimeError, ValueError):
+            LOGGER.warning('Unsafe video folder: %s', key)
 
     def produce(self, key, manual, body, kinds, requested, selected, document):
         for kind in kinds:
@@ -267,6 +294,7 @@ class Training:
                     voice = render_video(self.files, key, manual, clean['scenes'], self.renderer,
                                          media=selected, windows_voice=self.windows_voice or bool(selected),
                                          encoding=self.encoding)
+                    scenes.checked(scenes.folder(self.files, key) / 'lesson.mp4')
                     clean['scene_file'] = scenes.save(self.files, key, clean.pop('scenes'))
                     clean.update(format='MP4', voice=voice, video_asset=key)
                 body.update(clean)
@@ -274,12 +302,22 @@ class Training:
                                        'prompt': prompt_version, 'step_ids': ids}
             except Exception as exc:
                 if kind == 'video':
-                    rmtree(self.files / key, ignore_errors=True)
+                    self.discard_video(key)
                 LOGGER.warning('Content generation failed: kind=%s error=%s', kind, type(exc).__name__)
                 message = str(exc) if isinstance(exc, InputError) else (
                     '콘텐츠 생성에 실패했습니다. 입력 형식과 로컬 연결 설정을 확인해 주세요.')
                 body['items'][kind] = {'status': 'failed', 'error': message, 'step_ids': requested or []}
-            self.repo.execute("UPDATE courses SET body=? WHERE id=? AND status='generating'", (dump(body), key))
+            try:
+                updated = self.repo.execute("UPDATE courses SET body=? WHERE id=? AND status='generating'",
+                                            (dump(body), key))
+            except Exception:
+                if kind == 'video':
+                    self.discard_video(key)
+                raise
+            if not updated:
+                if kind == 'video':
+                    self.discard_video(key)
+                return
         state = 'review' if any(item['status'] == 'ready' for item in body['items'].values()) else 'failed'
         self.repo.execute("UPDATE courses SET status=?, generated=? WHERE id=? AND status='generating'",
                           (state, time.time(), key))

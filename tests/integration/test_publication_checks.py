@@ -221,3 +221,57 @@ class PublicationChecks(unittest.TestCase):
         self.assertEqual(course['body']['video_asset'], base)
         published = self.publish(key)
         self.assertEqual(published.status_code, 200, published.text)
+
+    def test_scene_integrity_and_permissions(self):
+        import hashlib
+        _, key, course = self.ready_course()
+        training = self.client.app.state.training
+        body = training.repo.course(key)['body']
+        self.assertNotIn('scenes', body)
+        path = training.files / key / 'scenes.json'
+        data = path.read_bytes()
+        self.assertEqual(body['scene_file'], dict(path=f'{key}/scenes.json', size=len(data),
+                                                 sha256=hashlib.sha256(data).hexdigest()))
+        self.assertEqual(json.loads(data), course['body']['scenes'])
+        self.assertNotIn('scene_file', course['body'])
+        url = f'/api/courses/{key}/video'
+        path.write_bytes(data + b' ')
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        self.assertEqual(self.client.get(url).status_code, 422)
+        path.unlink()
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        path.write_bytes(data)
+        body['scene_file']['path'] = '../scenes.json'
+        training.repo.execute('UPDATE courses SET body=? WHERE id=?', (json.dumps(body), key))
+        self.assertEqual(self.client.get(url).status_code, 422)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_expired_shared_scenes(self):
+        from Back_end.app.training import retention
+        doc, base, _ = self.ready_course()
+        key = self.generate(doc, kind='quiz', base=base)
+        self.wait_for_course(key)
+        training = self.client.app.state.training
+        self.assertNotIn('scenes', training.repo.course(key)['body'])
+        path = training.files / base / 'scenes.json'
+        self.assertTrue(path.exists())
+        training.repo.execute('UPDATE manuals SET created=0 WHERE id=?', (doc['id'],))
+        with patch.dict('os.environ', WISYNC_AUTO_DELETE='1'):
+            self.assertIn(doc['id'], retention.sweep(training))
+        self.assertFalse(path.exists())
+
+    def test_hard_link_and_manual_cleanup_retry(self):
+        doc, key, _ = self.ready_course()
+        training = self.client.app.state.training
+        path = training.files / key / 'scenes.json'
+        link = training.files / 'outside.json'
+        link.hardlink_to(path)
+        self.assertRejected(key, 'video_missing', 'regenerate')
+        link.unlink()
+        with patch('Back_end.app.training.service.rmtree', side_effect=PermissionError):
+            training.delete_manual(doc['id'])
+        self.assertTrue(path.exists())
+        training.drain_cleanup()
+        self.assertFalse(path.exists())
+        self.assertEqual(training.repo.many('SELECT * FROM media_cleanup'), [])
