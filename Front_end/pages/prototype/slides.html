@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>WI-Sync 화면 슬라이드</title>
+<link rel="icon" type="image/png" href="../../styles/wi-sync-favicon.png" />
 <meta name="claude:search" content="WI-Sync B2B 웹 시제품의 화면을 발표 자료처럼 한 장씩 넘겨 보는 슬라이드 보기. PC 화면 전부, 태블릿 화면 전부, 모바일 화면 전부 순서로 보여 주고, 버튼 하나로 실제 시제품 화면으로 오갈 수 있다.">
 <link rel="stylesheet" href="../../styles/prototype-fonts.css" />
 <style>
@@ -11,7 +12,7 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:#262626;color:var(--ink);font:16px/1.5 'IBM Plex Sans KR','Malgun Gothic',sans-serif;letter-spacing:.16px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 header{height:48px;flex:none;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 16px;gap:16px}
-header b{font-weight:600;font-size:18px;padding-right:16px;border-right:1px solid var(--line)}
+header b{display:flex;align-items:center;font-weight:600;font-size:18px;padding-right:16px;border-right:1px solid var(--line)}
 header .sp{flex:1}
 header a,header button{display:flex;align-items:center;font:inherit;font-size:14px;color:var(--primary);text-decoration:none;background:none;border:0;cursor:pointer;padding:0 8px;height:48px}
 header .go{background:var(--primary);color:#fff;padding:0 16px}
@@ -60,7 +61,7 @@ footer .dots b.on{background:var(--primary)}
 </style>
 </head>
 <body>
-<header><b>WI-Sync</b><span>화면 슬라이드</span><span class="sp"></span><a class="go" id="open" href="index.html">시제품에서 직접 눌러 보기</a></header>
+<header><b><img src="../../styles/wi-sync-logo-navy.png" width="96" height="32" alt="WI-Sync"></b><span>화면 슬라이드</span><span class="sp"></span><a class="go" id="open" href="index.html">시제품에서 직접 눌러 보기</a></header>
 <main><div class="stage" id="stage"></div></main>
 <footer><button id="prev" aria-label="이전">&#8249; 이전</button><span class="dots" id="dots"></span><span class="n" id="n"></span><button id="next" aria-label="다음">다음 &#8250;</button></footer>
 <script src="screens-spec.js"></script>
@@ -75,7 +76,7 @@ const shot=(s,d)=>`<section class="slide"><div class="top"><div><div class="id">
  ? `<div class="one wide"><div class="img"><img src="slides/${s[0]}-w.png" alt="${s[2]} ${d[1]}"></div><div class="txt">${info(s)}</div></div>`
  : `<div class="one"><div class="img"><img src="slides/${s[0]}-${d[0]}.png" alt="${s[2]} ${d[1]}"></div><div class="txt"><span class="dev">${d[2]}</span>${info(s)}</div></div>`}</section>`;
 const slides=[
- `<section class="slide cover"><h1>WI-Sync 웹 시제품</h1><p>B2B 매뉴얼 변환 서비스 · 화면 ${S.length}개 · PC → 태블릿 → 모바일 순서</p><p style="font-size:14px">데이터는 모두 가상값입니다.</p></section>`,
+ `<section class="slide cover"><img src="../../styles/wi-sync-logo-navy.png" width="360" height="120" alt=""><h1>WI-Sync 웹 시제품</h1><p>B2B 매뉴얼 변환 서비스 · 화면 ${S.length}개 · PC → 태블릿 → 모바일 순서</p><p style="font-size:14px">데이터는 모두 가상값입니다.</p></section>`,
  `<section class="slide"><div class="top"><h2>화면 목록</h2></div><div class="list">${S.map((s,i)=>`<button data-go="${i+3}"><i>${s[1]}</i>${s[2]}</button>`).join('')}</div><p class="desc" style="font-size:14px">누르면 PC 화면으로 갑니다. 태블릿은 ${S.length+4}쪽부터, 모바일은 ${2*S.length+5}쪽부터입니다.</p></section>`,
  ...D.flatMap(d=>[`<section class="slide sec"><h1>${d[1]}</h1><p>${d[2]} · 화면 ${S.length}개</p></section>`,...S.map(s=>shot(s,d))])];
 st.innerHTML=slides.join('');

@@ -34,7 +34,7 @@
 
   function frame(kind, body, navigation = true) {
     const prototype = '/assets/pages/prototype/index.html'
-    return `<header class="topbar"><a href="${prototype}#/home" class="logo">WI-Sync</a>
+    return `<header class="topbar"><a href="${prototype}#/home" class="logo">${BRAND_LOGO}</a>
       <span class="where">${escape(state.course?.process)}</span><div class="spacer"></div>
       <a href="${prototype}#/preview" class="link">미리보기로 돌아가기</a></header>
       <main class="page worker">${navigation ? `<nav class="learn-steps" aria-label="교육 콘텐츠">

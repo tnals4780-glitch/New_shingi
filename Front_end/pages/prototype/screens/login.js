@@ -6,7 +6,7 @@ Pages['/login'] = {
       <main class="login">
         ${themeToggle('float')}
         <form class="login-box" id="form">
-          <div class="login-title">WI-Sync</div>
+          <div class="login-title">${BRAND_LOGO}</div>
           <div class="sub center">매뉴얼을 교육 콘텐츠로 바꿔 드려요</div>
           <label>${LIVE ? '아이디' : '이메일'}<input id="email" type="${LIVE ? 'text' : 'email'}" placeholder="${LIVE ? '아이디' : 'name@example.com'}" autocomplete="username" autofocus /></label>
           <label>비밀번호<input id="pw" type="password" placeholder="비밀번호" /></label>
