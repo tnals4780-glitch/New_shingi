@@ -9,8 +9,19 @@ from database.db.training import dump
 
 MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·./* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
 # 토크 값(범위·공차 포함) 끝 위치. 바로 뒤에 단위가 있어야 한다.
-TORQUE = re.compile(r'(?i)(?:토크|torque)\s*[:：=]?\s*[+-]?\d+(?:[.,]\d+)?(?:\s*(?:~|–|-|±)\s*\d+(?:[.,]\d+)?)?\s*')
-UNIT = re.compile(r'(?i)(?:n\s*[·⋅./*-]?\s*m|kgf\s*[·⋅.*-]?\s*(?:cm|m))\b')
+# - "1차 25 N·m", "2단계 체결: 25 N·m"처럼 단계 표기가 앞에 오면 그 뒤의 값을 검사한다.
+# - "1번", "12차"처럼 서수 접미사가 붙은 숫자는 토크 값으로 보지 않는다.
+# - 값과 단위 사이는 줄바꿈 없이 수평 공백만 허용한다 (evidence.py와 같은 기준).
+_H = r'[ \t]*'
+_NUMBER = r'\d+(?:[.,]\d+)?'
+_ORDINAL = r'(?:차|단계|회|번째|번)'
+TORQUE = re.compile(
+    rf'(?i)(?:토크|torque){_H}[:：=]?{_H}'
+    rf'(?:\d+{_H}{_ORDINAL}{_H}(?:체결)?{_H}[:：=]?{_H})?'
+    rf'[+-]?{_NUMBER}(?!\d|[.,]\d|{_H}{_ORDINAL})'
+    rf'(?:{_H}[~～∼–—−±-]{_H}{_NUMBER})?{_H}')
+# 단위 뒤에 한글 조사("N·m로", "Nm입니다")가 와도 단위로 본다.
+UNIT = re.compile(r'(?i)(?:n[ \t]*[·⋅./*-]?[ \t]*m|kgf[ \t]*[·⋅./*-]?[ \t]*(?:cm|m))(?![a-z0-9])')
 NEGATION = re.compile(r'금지|하지\s*마|하지\s*않|\b(?:not|never|no)\b', re.I)
 
 
