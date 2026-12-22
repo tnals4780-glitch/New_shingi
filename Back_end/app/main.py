@@ -20,7 +20,7 @@ from Back_end.app.documents.extract import InputError
 from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
-from database.db.training import Repository, email_owners
+from database.db.training import Repository, email_owners, invalidate_resets
 from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
 from Back_end.app.training import retention
@@ -62,6 +62,7 @@ def create_app():
                 if email_owners(db, email):
                     logging.warning('이미 사용 중인 관리자 초기 이메일을 적용하지 않았습니다.')
                 else:
+                    invalidate_resets(db, 'admin')
                     db.execute("UPDATE users SET email=? WHERE username='admin'", (email,))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
