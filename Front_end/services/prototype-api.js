@@ -30,7 +30,7 @@ const Api = {
     return body
   },
 
-  login: (username, password) => Api.call('/login', { method: 'POST', data: { username, password } }),
+  login: (username, password, new_password) => Api.call('/login', { method: 'POST', data: { username, password, new_password } }),
   session: () => Api.call('/session'),
   logout: () => Api.call('/logout', { method: 'POST' }).catch(() => {}),
   changePassword: (current, next) => Api.call('/me/password', { method: 'POST', data: { current, new: next } }),

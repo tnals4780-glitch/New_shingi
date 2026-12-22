@@ -49,9 +49,13 @@ class Review(Outline):
     approve: bool = False
 
 
-class Login(Model):
+class Credentials(Model):
     username: str = Field(pattern=r'^[a-zA-Z0-9_.-]{2,40}$')
     password: str = Field(min_length=8, max_length=180)
+
+
+class Login(Credentials):
+    new_password: str | None = Field(default=None, max_length=180)
 
 
 class Answers(Model):
@@ -96,7 +100,7 @@ class PasswordCheck(Model):
 EMAIL = r'^$|^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$'
 
 
-class Account(Login):
+class Account(Credentials):
     role: Literal['educator', 'learner'] = 'learner'
     email: str = Field(default='', max_length=254, pattern=EMAIL)
 
