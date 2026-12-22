@@ -91,6 +91,15 @@ class DirectoryIntegration(Cluster):
     def apply(self, preview):
         return roster(self.db, self.path, approval=preview['approval'], employee_width=4, department_width=3)
 
+    def test_migration_files(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('database.db.directory.postgres.MIGRATIONS', Path(tmp)):
+            with self.assertRaisesRegex(DirectoryError, '없습니다'):
+                migrate(self.db)
+            for name in ['001_first.sql', '001_duplicate.sql']:
+                (Path(tmp) / name).touch()
+            with self.assertRaisesRegex(DirectoryError, '중복'):
+                migrate(self.db)
+
     def test_training_sync(self):
         from fastapi.testclient import TestClient
         from Back_end.app.main import create_app
