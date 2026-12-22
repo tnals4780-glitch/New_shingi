@@ -9,13 +9,17 @@ from Back_end.app.documents.analysis_files import load_approved_analysis
 from database.db.training import dump
 from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
-from Back_end.schemas.training import GameContent, QuizContent, VideoContent
+from Back_end.app.agents.quiz import question_text
+from Back_end.app.reviews.manuals import ground
+from Back_end.schemas.training import GameContent, QuizContent, Step, VideoContent
 from Back_end.app.messaging import mail
 
 LOGGER = logging.getLogger(__name__)
 KINDS = {'video': VideoContent, 'quiz': QuizContent, 'game': GameContent}
 CONTENT_FIELDS = {'video': ('scenes', 'format', 'voice', 'video_asset'),
                   'quiz': ('quiz',), 'game': ('cards', 'order')}
+
+
 def verified_payload(kind, payload, ids, steps):
     clean = KINDS[kind].model_validate(payload).model_dump(mode='json')
     if ids != sorted(set(ids)) or any(not 1 <= i <= len(steps) for i in ids):
@@ -31,6 +35,7 @@ def verified_payload(kind, payload, ids, steps):
         titles = {step['title'] for step in steps if step['ordered']}
         valid = ids == [q['step'] for q in clean['quiz']] and all(
             i > 1 and steps[i-2]['ordered'] and steps[i-1]['ordered'] and
+            question['prompt'] == question_text(steps[i-2]) and
             question['choices'][question['correct']] == steps[i-1]['title'] and
             set(question['choices']) <= titles and
             question['explanation'] == steps[i-1]['detail'] and
@@ -40,6 +45,52 @@ def verified_payload(kind, payload, ids, steps):
     if not valid:
         raise InputError('콘텐츠가 승인된 작업 정보와 일치하지 않습니다.')
     return clean
+
+
+def approved_outline(db, manual_id, revision):
+    """게시 직전, 같은 트랜잭션에서 승인본이 현재 지침서 단계와 같고 원문 근거 검사를 다시 통과하는지 확인한다."""
+    row = db.execute(
+        """SELECT s.outline, m.outline AS current_outline, m.sections, m.assets
+           FROM approved_snapshots s JOIN manuals m ON m.id=s.manual AND m.revision=s.revision
+           WHERE s.manual=? AND s.revision=? AND m.status='approved'""",
+        (manual_id, revision)).fetchone()
+    error = '승인본과 원문을 확인한 뒤 다시 검수해 주세요.'
+    if not row:
+        raise InputError(error)
+    try:
+        saved = json.loads(row['outline'])
+        checked = ground([Step.model_validate(step) for step in saved],
+                         json.loads(row['sections']), json.loads(row['assets']))
+        if (saved != json.loads(row['current_outline']) or any(step['issues'] for step in checked)
+                or sum(step['ordered'] for step in checked) < 2):
+            raise InputError(error)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise InputError(error) from exc
+    # 콘텐츠는 생성할 때 쓴 승인본(저장된 그대로)과 대조한다.
+    return saved
+
+
+def verify_for_publication(body, steps, revision, version):
+    """저장된 ready 표시만 믿지 않고, 승인본 기준으로 세 콘텐츠의 근거를 다시 확인한다."""
+    try:
+        if (body.get('schema_version') != 1 or body['outline_revision'] != revision
+                or body['document_version'] != version):
+            raise InputError('승인 버전이 일치하지 않습니다. 승인본에서 다시 생성하세요.')
+        expected = [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
+                    for i, step in enumerate(steps, 1)]
+        if body['study_steps'] != expected:
+            raise InputError('학습 단계가 승인본과 일치하지 않습니다.')
+        for kind, schema in KINDS.items():
+            item = body['items'][kind]
+            if item['status'] != 'ready':
+                raise InputError('영상, 퀴즈, 미니게임을 모두 생성하고 검수한 뒤 게시해 주세요.')
+            payload = {field: body[field] for field in schema.model_fields}
+            if verified_payload(kind, payload, item['step_ids'], steps) != payload:
+                raise InputError('저장된 교육 콘텐츠 형식을 확인하세요.')
+    except InputError:
+        raise
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError) as exc:
+        raise InputError('콘텐츠와 승인 단계의 일치 여부를 확인한 뒤 다시 생성하세요.') from exc
 
 
 class Training:
@@ -175,14 +226,12 @@ class Training:
 
     def publish(self, course):
         with self.repo.connect(write=True) as db:
-            current = db.execute('SELECT c.status,c.revision,c.body,m.revision AS active_revision,m.status AS manual_status FROM courses c JOIN manuals m ON c.manual=m.id WHERE c.id=?',
+            current = db.execute('SELECT c.status,c.revision,c.body,m.version,m.revision AS active_revision,m.status AS manual_status FROM courses c JOIN manuals m ON c.manual=m.id WHERE c.id=?',
                                  (course['id'],)).fetchone()
             if current['status'] != 'review' or current['revision'] != current['active_revision'] or current['manual_status'] != 'approved':
                 raise InputError('게시할 수 없는 상태입니다. 작업 단계와 콘텐츠의 승인 상태를 확인하세요.')
-            body = json.loads(current['body'])
-            if body.get('schema_version') and any(
-                    body['items'].get(kind, {}).get('status') != 'ready' for kind in KINDS):
-                raise InputError('영상, 퀴즈, 미니게임을 모두 생성하고 검수한 뒤 게시해 주세요.')
+            steps = approved_outline(db, course['manual'], current['revision'])
+            verify_for_publication(json.loads(current['body']), steps, current['revision'], current['version'])
             db.execute("""UPDATE courses SET status='stale' WHERE status='published' AND manual IN
                           (SELECT id FROM manuals WHERE family=?)""", (course['family'],))
             db.execute("UPDATE courses SET status='published', published=? WHERE id=?", (time.time(), course['id']))

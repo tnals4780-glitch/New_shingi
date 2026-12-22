@@ -5,6 +5,11 @@ VERSION = 'next-step-v1'
 PROMPT = PROMPTS / 'quiz.md'
 
 
+def question_text(previous):
+    # 게시 전 재검증에서도 같은 문구로 대조한다.
+    return f'“{previous["title"]}” 다음에 수행할 작업은 무엇인가요?'
+
+
 def generate(steps, model, requested=None, *, document=None):
     ordered = [i for i, step in enumerate(steps, 1) if step['ordered']]
     eligible = [i for i in ordered if i - 1 in ordered]
@@ -17,7 +22,7 @@ def generate(steps, model, requested=None, *, document=None):
             raise InputError('퀴즈에는 제목이 서로 다른 단계가 2개 이상 필요합니다.')
         RNG.shuffle(choices)
         questions.append({
-            'prompt': f'“{previous["title"]}” 다음에 수행할 작업은 무엇인가요?',
+            'prompt': question_text(previous),
             'choices': choices, 'correct': choices.index(current['title']),
             'explanation': current['detail'], 'step': i, 'locator': current['locator'],
         })

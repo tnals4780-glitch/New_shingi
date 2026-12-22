@@ -8,9 +8,15 @@ from Back_end.app.documents.analysis_files import approved_analysis_path, approv
 from database.db.training import dump
 
 MEASURE = re.compile(r'\d+(?:[.,]\d+)?(?:\s*(?:N[·./* -]?m|mm|cm|kgf(?:[·.* -]?cm)?|kg|V|A|개|초)\b)?', re.I)
-TORQUE = re.compile(r'(?i)(?:토크|torque)\s*[:：]?\s*\d')
+# 토크 값(범위·공차 포함) 끝 위치. 바로 뒤에 단위가 있어야 한다.
+TORQUE = re.compile(r'(?i)(?:토크|torque)\s*[:：=]?\s*[+-]?\d+(?:[.,]\d+)?(?:\s*(?:~|–|-|±)\s*\d+(?:[.,]\d+)?)?\s*')
 UNIT = re.compile(r'(?i)(?:n\s*[·⋅./*-]?\s*m|kgf\s*[·⋅.*-]?\s*(?:cm|m))\b')
 NEGATION = re.compile(r'금지|하지\s*마|하지\s*않|\b(?:not|never|no)\b', re.I)
+
+
+def missing_torque_unit(text):
+    # 같은 문구 안 다른 체결점의 단위로 현재 토크 값을 승인하지 않는다.
+    return any(not UNIT.match(text, value.end()) for value in TORQUE.finditer(text))
 
 
 def normalize(value):
@@ -58,8 +64,8 @@ def ground(steps, sections, assets):
             raise InputError(f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
         if NEGATION.search(quote) and not NEGATION.search(step.detail + ' ' + step.caution):
             step.issues.append('원문의 금지·부정 표현을 확인하세요.')
-        if (TORQUE.search(quote) or TORQUE.search(step.spec)) and not UNIT.search(quote):
-            step.issues.append('토크 값의 단위가 원문 근거에 없습니다.')
+        if missing_torque_unit(quote) or missing_torque_unit(normalize(step.spec)):
+            step.issues.append('원문 또는 규격에서 단위가 빠진 토크 값을 확인하세요.')
         step.issues = list(dict.fromkeys(step.issues))
         key = (normalize(step.title).casefold(), normalize(step.condition).casefold())
         if step.spec:
