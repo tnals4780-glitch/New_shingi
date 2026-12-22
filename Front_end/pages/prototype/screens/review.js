@@ -3,10 +3,52 @@
 // 서버 연결 시(LIVE): 매뉴얼의 작업 단계 중 확인 필요 문구(issues)가 있는 것을 항목으로 만든다.
 //   확인 = 고른 값을 그 단계에 넣고 해당 문구를 지운 뒤 PUT /api/manuals/{id}/review 로 저장.
 //   남은 항목이 없으면 승인(approve)하고 POST /api/manuals/{id}/generate 로 콘텐츠를 만든다.
+//   남은 항목을 모두 보류했으면 보류한 단계만 빼고(without_held) 승인해 만들 수 있다.
+//   고른 값이 원문과 다르면 서버가 source_mismatch로 거절한다 → 사유를 적고 "이 값으로 확정"하면 단계의 confirmed에 넣어 다시 저장한다.
 function freshReview() {
-  return { index: 0, done: [], hold: [], choice: null, open: [], doc: null, error: '', busy: false, holding: false }
+  return { index: 0, done: [], hold: [], choice: null, open: [], doc: null, error: '', busy: false, holding: false, mismatch: null }
 }
 let reviewState = freshReview()
+
+// 원문과 다른 값 확정 칸 (내용 확인·직접 수정에서 같이 쓴다). list = 서버가 알려 준 [{ step, title, value, message }]
+function confirmBox(list) {
+  return `<div class="hold-box confirm-box" id="confirmBox" role="group" aria-labelledby="confirmTitle">
+    <strong id="confirmTitle" tabindex="-1">원문과 다른 값이 ${list.length}개 있어요</strong>
+    <span class="small">원문을 다시 보고, 그래도 이 값이 맞으면 사유를 적고 확정해 주세요. 아직 저장하지 않았어요.</span>
+    ${list.map((row, i) => `<label class="small">${row.step}단계 ${esc(row.title)} · ${esc(row.value)}
+      <input class="choice-input" data-why="${i}" maxlength="500" placeholder="확정 사유 (필수) 예: 12쪽 개정 표 기준" /></label>`).join('')}
+    <span class="muted small">사유·확정한 사람·일시는 결과물 안 검수기록.csv에 남아요.</span>
+    <button class="btn" type="button" id="confirmOk" disabled>원문과 다르지만 이 값으로 확정</button>
+    <button class="link" type="button" id="confirmNo">값을 다시 고칠게요</button></div>`
+}
+// onOk는 사유를 넣은 단계 목록을 받는다
+function bindConfirm(list, steps, onOk, onNo) {
+  const box = document.getElementById('confirmBox')
+  if (!box) return
+  const inputs = [...box.querySelectorAll('[data-why]')]
+  const ok = document.getElementById('confirmOk')
+  inputs.forEach((el) => (el.oninput = () => { ok.disabled = !inputs.every((x) => x.value.trim()) }))
+  ok.onclick = () => {
+    const next = steps.map((st) => ({ ...st, confirmed: { ...(st.confirmed || {}) } }))
+    list.forEach((row, i) => { next[row.step - 1].confirmed[row.value] = inputs[i].value.trim() })
+    ok.disabled = true
+    onOk(next)
+  }
+  document.getElementById('confirmNo').onclick = onNo
+}
+const isMismatch = (err) => err.code === 'source_mismatch' && err.mismatches?.length
+
+// 남은 항목을 모두 보류했을 때: 보류한 단계만 빼고 만들 수 있다. 수치 항목이 섞여 있으면 다운로드는 막힌다고 알린다.
+function heldPanel(s) {
+  const held = heldSteps(s.doc.outline)
+  return `<div class="card held-panel"><strong>남은 항목을 모두 보류했어요</strong>
+    <p class="small">보류한 항목이 있는 단계는 통째로 빼고 만들어요. 작업자 화면에는 "확인 중이라 빠진 내용 ${held.length}개"로 알려요: ${held.map(({ step, no }) => `${no}단계 ${esc(step.title)}`).join(', ')}</p>
+    ${numericHeld(s.doc.outline) ? '<div class="notice orange small">보류한 항목에 수치가 있어요. 만들어서 미리보기까지는 할 수 있지만, 이 항목을 확인하기 전에는 게시하거나 다운로드할 수 없어요.</div>' : ''}
+    ${s.approveError ? `<div class="error" role="alert">${esc(s.approveError)}</div>` : ''}
+    <button class="btn primary" id="approve" ${s.busy ? 'disabled' : ''}>${s.busy ? '만드는 중…' : '보류한 내용은 빼고 만들기'}</button>
+    <span class="muted small">보류를 풀려면 아래 목록에서 항목을 눌러 값을 확인해 주세요.</span></div>`
+}
+const reviewLogLink = (doc) => `<a class="link small" href="${Api.reviewLog(doc.id)}" download>검수기록 받기(CSV)</a>`
 
 // 지금 보여 줄 항목 목록 (가짜 데이터 또는 서버 단계에서 만든 목록)
 function reviewItems() {
@@ -85,8 +127,9 @@ Pages['/review'] = {
             <h1>내용 확인</h1>
             <p class="sub">확인이 필요한 항목만 골라 보여 드려요. 원문과 비교해 맞는 값을 눌러 주세요.</p>
           </div>
-          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><span class="small keep" id="keep">${keep}</span><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a></div>
+          <div class="title-side"><strong id="left">남은 항목 ${left}개</strong><span class="small keep" id="keep">${keep}</span><a href="#/edit" class="btn" id="all">전체 내용 보기·수정</a>${LIVE ? reviewLogLink(s.doc) : ''}</div>
         </div>
+        ${LIVE && left <= 0 ? heldPanel(s) : ''}
         <div class="review">
           <ul class="groups">${REVIEW_GROUPS.map(group).join('')}</ul>
           <section class="card source">
@@ -108,16 +151,18 @@ Pages['/review'] = {
           <section class="card side">
             <h2>${esc(item.title)}</h2>
             <div class="notice orange">${LIVE ? esc(item.problem) : `${item.problem}<br><b>${item.diff}</b>`}</div>
-            ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
+            ${item.held ? `<div class="notice blue small">보류 중 · 사유: ${esc(item.held)}</div>` : ''}
+            ${s.error ? `<div class="error" role="alert">${esc(s.error)}</div>` : ''}
             <strong class="small">${item.automatic ? '원문과 비교한 뒤 기존 내용을 유지하거나 수정하세요' : '교육에 쓸 값을 눌러 주세요'}</strong>
             ${item.candidates.map(([v, from]) => `
               <button class="choice ${s.choice === v ? 'sel' : ''}" data-v="${esc(v)}">
                 <span class="choice-value">${esc(v) || '(비어 있음)'}</span><span class="muted small">${from}</span>
               </button>`).join('')}
-            <input class="choice-input" id="typed" placeholder="직접 입력" />
+            <input class="choice-input" id="typed" placeholder="직접 입력"${LIVE && s.choice !== null && !item.candidates.some(([v]) => v === s.choice) ? ` value="${esc(s.choice)}"` : ''} />
+            ${s.mismatch ? confirmBox(s.mismatch.list) : ''}
             <button class="link" id="hold">정할 수 없어요 · 보류(사유 적기)</button>
             ${s.holding ? `<div class="hold-box"><input class="choice-input" id="holdWhy" placeholder="보류 사유 (필수) 예: 현장 담당자 확인 필요" />
-              ${/토크|규격|길이|N·m|mm|M\d/.test(item.title + item.diff) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 내용은 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
+              ${NUMERIC_ITEM.test(`${item.title} ${item.diff}`) ? '<div class="notice orange small">수치 항목이에요. 보류로 남기면 미리보기 자동 점검을 통과하지 못해 다운로드할 수 없어요.</div>' : '<div class="muted small">보류한 항목이 있는 단계는 강좌에 넣지 않고, 작업자 화면에 "확인 중이라 빠진 내용"으로 알려요.</div>'}
               <button class="btn" id="holdOk" disabled>보류하기</button></div>` : ''}
             <div class="grow"></div>
             <button class="btn primary big" id="next" ${s.choice !== null && !s.busy ? '' : 'disabled'}>${s.busy ? '저장하는 중…' : item.automatic ? '원문 대조 확인 저장' : '확인하고 다음 항목'}</button>
@@ -155,14 +200,9 @@ Pages['/review'] = {
     }
     const ITEMS = reviewItems()
     const nextItem = () => {
-      s.choice = null; s.holding = false
+      s.choice = null; s.holding = false; s.mismatch = null
       const remain = ITEMS.findIndex((_, i) => !s.done.includes(i) && !s.hold.includes(i))
-      if (remain === -1 && LIVE) {
-        s.index = 0
-        s.error = '남은 항목은 모두 보류했어요. 보류를 풀려면 목록에서 항목을 눌러 확인해 주세요.'
-        s.hold = []
-        rerender()
-      } else if (remain === -1) {
+      if (remain === -1) {
         // 다 확인하면 처음 상태로 되돌려 두고 미리보기로 (영상·게임·퀴즈 자동 생성)
         reviewState = { index: 0, done: [], hold: [], choice: null, open: [], holding: false, extended: s.extended }
         go('/preview')
@@ -182,14 +222,15 @@ Pages['/review'] = {
     document.querySelectorAll('.item').forEach((el) => {
       el.onclick = () => {
         const i = Number(el.dataset.i)
-        if (!s.done.includes(i)) { s.index = i; s.choice = null; s.holding = false; rerender() }
+        if (!s.done.includes(i)) { s.index = i; s.choice = null; s.holding = false; s.mismatch = null; s.error = ''; rerender() }
       }
     })
     document.querySelectorAll('.choice').forEach((el) => {
-      el.onclick = () => { s.choice = el.dataset.v; rerender() }
+      el.onclick = () => { s.choice = el.dataset.v; s.mismatch = null; rerender() }
     })
     document.getElementById('typed').oninput = (e) => {
       s.choice = e.target.value || null
+      if (s.mismatch) { s.mismatch = null; document.getElementById('confirmBox')?.remove() } // 값을 바꾸면 다시 확인한다
       document.getElementById('next').disabled = s.choice === null
       document.querySelectorAll('.choice').forEach((c) => c.classList.remove('sel'))
     }
@@ -201,14 +242,14 @@ Pages['/review'] = {
       rerender()
     }
     document.getElementById('all').onclick = () => { editState.tab = 'text'; editState.sel = 0 }
-    // 보류: 사유를 적어야 보류할 수 있다. 수치 항목은 보류하면 다운로드가 막힌다고 함께 알린다 (서버 연결 시엔 화면에서만 보류)
-    document.getElementById('hold').onclick = () => { s.holding = !s.holding; rerender() }
+    // 보류: 사유를 적어야 보류할 수 있다. 수치 항목은 보류하면 다운로드가 막힌다고 함께 알린다.
+    document.getElementById('hold').onclick = () => { s.holding = !s.holding; s.mismatch = null; rerender() }
     const why = document.getElementById('holdWhy')
     if (why) why.oninput = () => { document.getElementById('holdOk').disabled = !why.value.trim() }
     const hok = document.getElementById('holdOk')
     if (hok) hok.onclick = async () => {
       if (!LIVE) { s.hold.push(s.index); nextItem(); return }
-      // 서버에 보류 사유를 저장한다(단계의 holds). 보류가 남아 있으면 승인할 수 없다.
+      // 서버에 보류 사유를 저장한다(단계의 holds).
       const item = ITEMS[s.index]
       const steps = s.doc.outline.map((st) => ({ ...st, holds: { ...(st.holds || {}) } }))
       steps[item.stepIndex].holds[item.issue] = why.value.trim().slice(0, 500)
@@ -217,8 +258,7 @@ Pages['/review'] = {
         s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
         s.busy = false; s.holding = false
         const next = reviewItems().findIndex((r) => !r.held)
-        if (next === -1) s.error = '남은 항목은 모두 보류했어요. 보류를 풀려면 목록에서 항목을 눌러 확인해 주세요.'
-        else s.index = next
+        if (next !== -1) s.index = next // 모두 보류했으면 위에 "보류한 내용은 빼고 만들기"가 보인다
       } catch (err) { s.busy = false; s.error = friendlyError(err.message) }
       rerender()
     }
@@ -231,18 +271,26 @@ Pages['/review'] = {
       item.apply(step, s.choice)
       step.issues = step.issues.filter((t) => t !== item.issue)
       if (step.holds && step.holds[item.issue] !== undefined) { step.holds = { ...step.holds }; delete step.holds[item.issue] }
+      saveValue(steps, item)
+    }
+    async function saveValue(steps, item) {
       s.busy = true; s.error = ''; rerender()
       try {
         s.doc = await Api.review(s.doc.id, steps, s.doc.revision)
         // 서버가 다시 계산해 같은 문구를 붙이면 그대로 남는다 → 안내
         const back = s.doc.outline[item.stepIndex]?.issues.includes(item.issue)
-        Object.assign(s, { done: [], choice: null, index: 0, busy: false,
+        Object.assign(s, { done: [], choice: null, index: 0, busy: false, mismatch: null,
           error: back ? '서버 점검에서 같은 문제가 다시 나왔어요. 원문과 맞는 값인지 다시 확인해 주세요.' : '' })
       } catch (err) {
-        s.busy = false; s.error = friendlyError(err.message)
+        s.busy = false
+        s.mismatch = isMismatch(err) ? { list: err.mismatches, steps, item } : null
+        s.error = s.mismatch ? '' : friendlyError(err.message)
       }
       rerender()
+      if (s.mismatch) document.getElementById('confirmTitle')?.focus()
     }
+    if (s.mismatch?.item) bindConfirm(s.mismatch.list, s.mismatch.steps,
+      (steps) => saveValue(steps, s.mismatch.item), () => { s.mismatch = null; rerender() })
   },
 }
 
@@ -276,7 +324,9 @@ function emptyReview() {
       <div class="notice green">원문과 작업 단계를 대조한 뒤 승인하세요. 승인하면 검수 결과를 JSON으로 저장하고 콘텐츠 생성을 시작합니다.</div>
       <ol class="preview-list">${doc.outline.map((st) => `<li><strong>${esc(st.title)}</strong> <span class="muted small">${esc(st.locator)}</span><p>${esc(st.quote)}</p></li>`).join('')}</ol>
       ${doc.analysis_available ? `<a class="link" href="${Api.analysis(doc.id)}">승인본 JSON 다운로드</a>` : ''}
-      ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
+      ${reviewLogLink(doc)}
+      ${s.approveError ? `<div class="error" role="alert">${esc(s.approveError)}</div>` : ''}
+      ${s.mismatch ? confirmBox(s.mismatch.list) : ''}
       <div class="bottom-btns">
         <a href="#/edit" class="btn big">전체 내용 보기·수정</a>
         <button class="btn primary big" id="approve" ${s.busy || !doc.outline.length ? 'disabled' : ''}>${s.busy ? '만드는 중…' : (doc.status === 'approved' ? '콘텐츠 다시 만들기' : '승인하고 콘텐츠 만들기')}</button>
@@ -288,16 +338,23 @@ function bindApprove() {
   const btn = document.getElementById('approve')
   if (!btn) return
   const s = reviewState
-  btn.onclick = async () => {
-    s.busy = true; s.error = ''; render()
+  // 보류한 단계가 있으면 빼고 승인한다
+  const approve = async (steps) => {
+    s.busy = true; s.error = ''; s.approveError = ''; s.mismatch = null; render()
     try {
-      if (s.doc.status !== 'approved') s.doc = await Api.review(s.doc.id, s.doc.outline, s.doc.revision, true)
+      if (s.doc.status !== 'approved' || steps !== s.doc.outline) s.doc = await Api.review(s.doc.id, steps, s.doc.revision, true, heldSteps(steps).length > 0)
       await Api.generate(s.doc.id)
       s.busy = false
       previewState = freshPreview()
       go('/preview')
     } catch (err) {
-      s.busy = false; s.error = err.message; render()
+      s.busy = false
+      s.mismatch = isMismatch(err) ? { list: err.mismatches, steps } : null
+      s.approveError = s.mismatch ? '' : friendlyError(err.message)
+      render()
+      if (s.mismatch) document.getElementById('confirmTitle')?.focus()
     }
   }
+  btn.onclick = () => approve(s.doc.outline)
+  if (s.mismatch && !s.mismatch.item) bindConfirm(s.mismatch.list, s.mismatch.steps, approve, () => { s.mismatch = null; render() })
 }

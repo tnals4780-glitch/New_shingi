@@ -12,7 +12,9 @@ from Back_end.app.agents.video.render import render_video
 from Back_end.app.agents.video.resources import LIBRARY, resolve_media
 from Back_end.app.agents.quiz import question_text
 from Back_end.app.reviews.manuals import ground
-from Back_end.schemas.training import GameContent, QuizContent, Step, VideoContent
+from Back_end.app.reviews import holds
+from Back_end.app.documents.manuals import convert
+from Back_end.schemas.training import GameContent, QuizContent, ReviewStep, VideoContent
 from Back_end.app.messaging import mail
 
 LOGGER = logging.getLogger(__name__)
@@ -25,6 +27,9 @@ def verified_payload(kind, payload, ids, steps):
     clean = KINDS[kind].model_validate(payload).model_dump(mode='json')
     if ids != sorted(set(ids)) or any(not 1 <= i <= len(steps) for i in ids):
         raise InputError('승인된 작업 단계 참조가 올바르지 않습니다.')
+    if any(holds.held(steps[i-1]) for i in ids):
+        raise InputError('보류한 작업 단계는 교육 자료에 넣을 수 없습니다.')
+    steps = holds.teachable(steps)
     if kind == 'video':
         valid = clean['scenes'] == [{'id': i, **steps[i-1]} for i in ids]
     elif kind == 'game':
@@ -74,7 +79,7 @@ def approved_outline(db, manual_id, revision):
         saved = json.loads(row['outline'])
         current = json.loads(row['current_outline'])
         sections, assets = json.loads(row['sections']), json.loads(row['assets'])
-        steps = [Step.model_validate(step) for step in saved]
+        steps = [ReviewStep.model_validate(step) for step in saved]
     except (ValueError, TypeError) as exc:
         raise PublishError('approval_invalid', '승인본을 읽을 수 없습니다. 내용 확인을 다시 승인한 뒤 새로 만들어 주세요.',
                            'reapprove') from exc
@@ -86,14 +91,18 @@ def approved_outline(db, manual_id, revision):
     except InputError as exc:
         raise PublishError('source_recheck_failed', f'원문 근거를 다시 대조하지 못했습니다: {exc} 내용 확인에서 고쳐 다시 승인해 주세요.',
                            'reapprove') from exc
-    issues = [f"{step['title']} - {issue}" for step in checked for issue in step['issues']]
+    issues = [f"{step['title']} - {issue}" for step in checked if not holds.held(step) for issue in step['issues']]
     if issues:
         # 승인 뒤 검수 규칙이 강화된 경우에도 어떤 단계의 무엇 때문인지 알 수 있게 한다.
         raise PublishError('source_recheck_failed',
                            f'현재 검수 기준으로 원문을 다시 대조하니 확인할 항목이 있습니다: {issues[0]}'
                            + (f' 외 {len(issues) - 1}건' if len(issues) > 1 else '')
                            + '. 내용 확인에서 고쳐 다시 승인한 뒤 새로 만들어 주세요.', 'reapprove')
-    if sum(step['ordered'] for step in checked) < 2:
+    numeric = holds.numeric_holds(checked)
+    if numeric:
+        raise PublishError('numeric_hold', f'수치 항목이 보류로 남아 있어 게시할 수 없습니다: {numeric[0]}. 내용 확인에서 값을 정하고 다시 승인해 주세요.',
+                           'reapprove')
+    if sum(step['ordered'] and not holds.held(step) for step in checked) < 2:
         raise PublishError('source_recheck_failed', '순서가 확인된 단계가 2개 이상 필요합니다. 내용 확인에서 다시 승인해 주세요.',
                            'reapprove')
     # 콘텐츠는 생성할 때 쓴 승인본(저장된 그대로)과 대조한다.
@@ -114,9 +123,7 @@ def verify_for_publication(body, steps, revision, version):
     if missing:
         raise PublishError('content_incomplete', f'{", ".join(missing)}을(를) 만든 뒤 게시해 주세요. 영상, 퀴즈, 미니게임이 모두 필요합니다.',
                            'generate')
-    expected = [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
-                for i, step in enumerate(steps, 1)]
-    if body.get('study_steps') != expected:
+    if body.get('study_steps') != holds.study_steps(steps) or body.get('held', []) != holds.left_out(steps):
         raise PublishError('content_mismatch', '학습 단계가 승인본과 다릅니다. 승인본에서 다시 생성해 주세요.', 'regenerate')
     for kind, schema in KINDS.items():
         try:
@@ -138,6 +145,34 @@ class Training:
         self.windows_voice = windows_voice
         self.vision = vision
         self.encoding = encoding or codec.DEFAULT
+        self.closing = False
+
+    def convert_later(self, manual_id):
+        """변환을 줄 세운다. 영상·퀴즈 만들기와 같은 줄에서 하나씩 처리한다."""
+        self.executor.submit(self.convert_waiting, manual_id)
+
+    def convert_waiting(self, manual_id):
+        if self.closing:  # 서버를 끄는 중이면 '대기 중'으로 두고, 다시 켤 때 이어서 한다.
+            return
+        try:
+            if convert(self.repo, self.files, self.model, manual_id, vision=self.vision):
+                self.notify_review(manual_id)
+        except Exception:
+            LOGGER.exception('지침서 변환 중 오류')
+            self.repo.execute("UPDATE manuals SET status='unreadable', error=? WHERE id=? AND status='converting'",
+                              ('변환하는 중에 문제가 생겼습니다. 다시 올려 주세요.', manual_id))
+
+    def resume_waiting(self):
+        for row in self.repo.many("SELECT id FROM manuals WHERE status='waiting' ORDER BY created"):
+            self.convert_later(row['id'])
+
+    def notify_review(self, manual_id):
+        document = self.repo.manual(manual_id)
+        issues = sum(len(step['issues']) for step in document['outline']) if document else 0
+        if issues:
+            mail.notify_admins(self.repo, self.files.parent, 'review', f'[WI-Sync] 확인할 항목 {issues}개: {document["process"]}',
+                               f'"{document["process"]} · {document["version"]}" 변환이 끝났어요. 확인할 항목 {issues}개가 있어요. '
+                               'WI-Sync 홈에서 이어서 확인해 주세요.', document['owner'])
 
     def delete_manual(self, manual_id):
         """지침서와 거기서 만든 강좌·학습 기록·게시 요청·파일을 모두 지운다. 생성 중이면 거절한다."""
@@ -151,6 +186,7 @@ class Training:
             db.execute('DELETE FROM publication_requests WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM courses WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM approved_snapshots WHERE manual=?', (manual_id,))
+            db.execute('DELETE FROM review_log WHERE manual=?', (manual_id,))
             db.execute('DELETE FROM manuals WHERE id=?', (manual_id,))
         for key in (manual_id, *courses):
             rmtree(self.files / key, ignore_errors=True)
@@ -185,8 +221,7 @@ class Training:
                                                     manual['outline'][index-1], choice)
             body = {'schema_version': 1, 'document_version': manual['version'],
                     'outline_revision': manual['revision'], 'mode': manual['mode'], 'items': {},
-                    'study_steps': [{'id': i, **{field: step[field] for field in ('title', 'detail', 'locator')}}
-                                    for i, step in enumerate(manual['outline'], 1)]}
+                    'study_steps': holds.study_steps(manual['outline']), 'held': holds.left_out(manual['outline'])}
             if options.base:
                 base = self.repo.decode(db.execute(
                     """SELECT body FROM courses WHERE id=? AND manual=? AND revision=?
@@ -219,7 +254,7 @@ class Training:
                     raise InputError('로컬 LLM 연결을 복구해 주세요.')
                 version, generator = self.generators[kind]
                 output, ids, prompt_version = generator(
-                    manual['outline'], self.model if manual['mode'] == 'local' else None, requested,
+                    holds.teachable(manual['outline']), self.model if manual['mode'] == 'local' else None, requested,
                     document=document)
                 clean = verified_payload(kind, output, ids, manual['outline'])
                 if kind == 'video':
@@ -243,7 +278,7 @@ class Training:
                           (state, time.time(), key))
         if state == 'review':
             mail.notify_admins(self.repo, self.files.parent, 'ready', f'[WI-Sync] 교육 자료를 다 만들었어요: {manual["process"]}',
-                               f'"{manual["process"]} · {manual["version"]}"의 영상·미니게임·퀴즈를 만들었어요. 미리보기에서 확인하고 게시해 주세요.')
+                               f'"{manual["process"]} · {manual["version"]}"의 영상·미니게임·퀴즈를 만들었어요. 미리보기에서 확인하고 게시해 주세요.', manual['owner'])
 
     def request_publication(self, manual, requester):
         with self.repo.connect(write=True) as db:

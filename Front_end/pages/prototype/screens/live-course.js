@@ -54,7 +54,7 @@
   function video() {
     const { scenes } = state.course.body
     const next = available('game') ? 'game' : available('quiz') ? 'quiz' : null
-    return `<h1>교육 영상</h1>
+    return `<h1>교육 영상</h1>${missingNote(state.course.body.held)}
       <div class="course">
         <section>
           <div class="player live-player">
@@ -232,7 +232,7 @@
     }
     const buttons = Object.entries(labels).filter(([key]) => available(key)).map(([key, label]) =>
       `<a class="btn primary" href="#${route(key)}">${label}</a>`).join(' ')
-    return frame('', `<h1>${escape(state.course.process)}</h1><p class="sub">개정 ${escape(state.course.version)}</p>
+    return frame('', `<h1>${escape(state.course.process)}</h1><p class="sub">개정 ${escape(state.course.version)}</p>${missingNote(state.course.body.held)}
       ${buttons || '<p>열 수 있는 콘텐츠가 없습니다.</p>'}`, false)
   }
 

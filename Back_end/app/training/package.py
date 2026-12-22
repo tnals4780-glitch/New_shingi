@@ -14,13 +14,14 @@ FILES = ('components/prototype-ui.js', 'pages/prototype/screens/pkg.js',
          'styles/prototype-theme-ibm.css', 'styles/prototype-theme-ibm-dark.css')
 
 
-def package(course, video, revision_date):
+def package(course, video, revision_date, review_csv):
     body = course['body']
     if course['status'] != 'published' or not video.is_file() or not all(
             body.get('items', {}).get(k, {}).get('status') == 'ready' for k in ('video', 'quiz', 'game')):
         raise HTTPException(409, '게시가 완료된 영상·게임·퀴즈가 필요합니다.')
     titles = {card['id']: card['title'] for card in body['cards']}
     data = dict(title=course['process'], version=course['version'], date=revision_date,
+                held=[f'{step["id"]}단계 {step["title"]}' for step in body.get('held', [])],
                 bars=[titles[key] for key in body['order']],
                 quiz=[dict(q=q['prompt'], opts=q['choices'], a=q['choices'][q['correct']],
                            why=q['explanation'], step=str(q['step']) + '단계') for q in body['quiz']])
@@ -37,6 +38,7 @@ def package(course, video, revision_date):
 <script src="pkg.js"></script><script src="router.js"></script></html>""")
             archive.writestr('course.js', 'const Pages = {}, LIVE = false; window.trainingPackage = ' +
                              json.dumps(data) + ';')
+            archive.writestr('검수기록.csv', review_csv)
             archive.write(video, 'lesson.mp4')
         size = target.tell()
         target.seek(0)

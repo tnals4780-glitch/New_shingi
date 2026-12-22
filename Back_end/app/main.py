@@ -83,11 +83,13 @@ def create_app():
                                       windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
                                       encoding=encoding)
         app.state.sessions = SessionBook()
+        app.state.training.resume_waiting()
         cleaner = asyncio.create_task(clean_expired(app.state.training))
         try:
             yield
         finally:
             cleaner.cancel()
+            app.state.training.closing = True
             pool.shutdown(wait=True, cancel_futures=False)
 
     app = FastAPI(title='WI-Sync', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -96,7 +98,7 @@ def create_app():
     async def invalid_input(request, exc):
         body = {'detail': str(exc)}
         # 게시 거절 등 원인을 구분해야 하는 오류는 code(원인)와 action(다음에 할 일)을 함께 보낸다.
-        for field in ('code', 'action'):
+        for field in ('code', 'action', 'mismatches'):
             if getattr(exc, field, None):
                 body[field] = getattr(exc, field)
         return JSONResponse(body, status_code=422)
