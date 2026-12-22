@@ -230,13 +230,16 @@ def reset_digest(token):
 def forgot(payload: Forgot, request: Request, training=Depends(service)):
     """재설정 링크(30분, 한 번만)를 메일로 보낸다. 가입 여부를 드러내지 않게 늘 같은 답을 준다."""
     request.app.state.sessions.check_rate(request.client.host if request.client else 'local')
-    user = training.repo.one("SELECT username, email FROM users WHERE enabled=1 AND digest<>'!' AND email=?", (payload.email.lower(),)) if payload.email else None
-    if user:
-        token = secrets.token_urlsafe(32)
-        with training.repo.connect(write=True) as db:
+    with training.repo.connect(write=True) as db:
+        user = db.execute("""SELECT username, email FROM users
+                             WHERE enabled=1 AND digest<>'!' AND email<>'' AND email=?""",
+                          (payload.email.lower(),)).fetchone()
+        if user:
+            token = secrets.token_urlsafe(32)
             db.execute('DELETE FROM password_resets WHERE username=? OR expires<?', (user['username'], time.time()))
             db.execute('INSERT INTO password_resets (token, username, expires) VALUES (?,?,?)',
                        (reset_digest(token), user['username'], time.time() + RESET_TTL))
+    if user:
         link = f'{origin(request)}/assets/pages/prototype/index.html?reset={token}#/pwreset'
         later(mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
               f'{user["username"]} 계정의 비밀번호를 새로 정하려면 30분 안에 아래 링크를 여세요. 링크는 한 번만 쓸 수 있어요.\n\n{link}\n\n'
