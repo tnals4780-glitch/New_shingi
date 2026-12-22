@@ -4,6 +4,7 @@
 """
 import hashlib
 import os
+import re
 from pathlib import Path
 
 import psycopg
@@ -38,14 +39,15 @@ def migrate(db):
         ''')
         applied = {row['name']: row['sha256'] for row in db.execute(
             'SELECT name, sha256 FROM wisync.schema_migrations')}
-        files = sorted(MIGRATIONS.glob('[0-9]*.sql'))
+        files = sorted(MIGRATIONS.glob('*.sql'))
         if not files:
             raise DirectoryError('PostgreSQL 마이그레이션 파일이 없습니다.')
         numbers = set()
         for path in files:
-            prefix, separator, _ = path.name.partition('_')
-            if not separator or not prefix.isdecimal() or len(prefix) != 3 or not path.is_file():
+            match = re.fullmatch(r'([0-9]{3})_.+\.sql', path.name)
+            if not match or not path.is_file():
                 raise DirectoryError('PostgreSQL 마이그레이션 파일명을 확인하세요.')
+            prefix = match[1]
             if int(prefix) in numbers:
                 raise DirectoryError('PostgreSQL 마이그레이션 번호가 중복되었습니다.')
             numbers.add(int(prefix))

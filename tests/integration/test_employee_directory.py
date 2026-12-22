@@ -95,6 +95,11 @@ class DirectoryIntegration(Cluster):
         with tempfile.TemporaryDirectory() as tmp, patch('database.db.directory.postgres.MIGRATIONS', Path(tmp)):
             with self.assertRaisesRegex(DirectoryError, '없습니다'):
                 migrate(self.db)
+            for invalid in ['002_.sql', '0١٢_test.sql', 'stray.sql']:
+                with tempfile.TemporaryDirectory() as bad, patch('database.db.directory.postgres.MIGRATIONS', Path(bad)):
+                    (Path(bad) / invalid).touch()
+                    with self.assertRaisesRegex(DirectoryError, '파일명'):
+                        migrate(self.db)
             for name in ['001_first.sql', '001_duplicate.sql']:
                 (Path(tmp) / name).touch()
             with self.assertRaisesRegex(DirectoryError, '중복'):
