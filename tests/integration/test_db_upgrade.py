@@ -22,7 +22,7 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 8)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 9)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': ''})
@@ -46,7 +46,7 @@ BASE = ['001_initial.sql', '002_workflow.sql', '003_revision_date.sql', '004_ret
 
 
 class AppliedNumbering(unittest.TestCase):
-    """이미 적용된 DB(main의 006, 이 브랜치가 006·007로 쓰던 디렉터리 변경)가 모두 8로 올라간다."""
+    """이미 적용된 DB(main의 006, 이 브랜치가 006·007로 쓰던 디렉터리 변경)가 모두 최신 버전으로 올라간다."""
 
     def check(self, files, version):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,7 +54,7 @@ class AppliedNumbering(unittest.TestCase):
             build(path, files, version)
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 8)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 9)
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': 'boss'})
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled, must_change FROM users WHERE username='boss'"),
                              {'directory_account_id': None, 'enabled': 1, 'must_change': 0})
@@ -70,3 +70,17 @@ class AppliedNumbering(unittest.TestCase):
 
     def test_branch_directory_guard_db(self):
         self.check(['007_directory.sql', '008_directory_guard.sql'], 7)
+
+    def test_duplicate_email_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'old.sqlite'
+            build(path, ['006_review_log.sql', '007_directory.sql', '008_directory_guard.sql'], 8)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE users SET email='A@example.com'")
+                db.execute("INSERT INTO users(username,digest,role,email) VALUES('second','!','learner',' a@example.com ')")
+            with self.assertLogs(level='WARNING'):
+                repo = Repository(path)
+            self.assertEqual(len(repo.many('SELECT * FROM users')), 2)
+            repo.execute("UPDATE users SET email='' WHERE username='second'")
+            with self.assertRaises(sqlite3.IntegrityError):
+                Repository(path).execute("UPDATE users SET email='a@example.com' WHERE username='second'")

@@ -6,7 +6,7 @@
 | --- | --- |
 | `db/` | DB 연결, 트랜잭션, 조회·저장 (`training.py`) |
 | `db/directory/` | PostgreSQL 사원·부서·계정, 기업별 사원 CSV·JSON 반입 (CLI) |
-| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`008`) |
+| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`009`) |
 | `migrations/postgresql/` | PostgreSQL 사원 디렉터리 변경 이력과 권한 SQL |
 | `requirements.txt` | PostgreSQL 연결(`psycopg`)과 비밀번호 해시(`argon2-cffi`) |
 
@@ -90,3 +90,16 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 - init-password와 reset-password는 기존 세션과 재설정 링크를 무효화합니다. 사원은 로그인 화면에서 사번과 임시 암호를 입력한 후 다른 새 암호를 두 번 입력합니다. 변경이 완료되어야 세션이 발급됩니다. 재설정 후에도 첫 로그인 변경 규칙이 적용됩니다.
 - 사원은 자가 탈퇴할 수 없습니다. 디렉터리 CLI로 계정을 비활성화하거나 퇴사 처리한 후 즉시 sync를 실행합니다. 같은 사람이 쓰던 별도 로컬 계정은 자동 차단되지 않으므로 별도로 점검합니다.
 - 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(id, employee_id, status), employees(id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
+
+### 009 이메일 중복 처리
+
+빈 주소를 제외하고 SQLite lower(trim(email)) 기준으로 고유성을 검사합니다. 앱은 저장 전에 소문자로 변환합니다.
+기존 중복이 있으면 009 버전은 기록하고 고유 인덱스만 보류합니다. 로그에 주소를 노출하지 않고 중복 그룹 수를 남기며 해당 주소로 재설정 링크를 발급하지 않습니다.
+담당자가 로컬에서 아래 조회로 계정을 확인하고 개별 주소를 정정한 뒤 재기동하면 인덱스 생성을 다시 시도합니다.
+
+~~~sql
+SELECT username FROM users WHERE lower(trim(email)) IN (
+  SELECT lower(trim(email)) FROM users WHERE trim(email) <> ''
+  GROUP BY lower(trim(email)) HAVING count(*) > 1
+);
+~~~

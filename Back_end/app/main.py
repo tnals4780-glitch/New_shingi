@@ -20,7 +20,7 @@ from Back_end.app.documents.extract import InputError
 from ai.llm.local import LocalModel, OllamaClient
 from Back_end.app.api.training import MAX_FILE, SessionBook, routes
 from Back_end.app.api.auth import password_digest
-from database.db.training import Repository
+from database.db.training import Repository, email_owners
 from Back_end.schemas.training import Health
 from Back_end.app.training.service import Training
 from Back_end.app.training import retention
@@ -49,14 +49,20 @@ def create_app():
         assets = directory / 'media'
         assets.mkdir(exist_ok=True, mode=0o700)
         repo = Repository(directory / 'training.sqlite')
-        if not repo.one("SELECT username FROM users WHERE username='admin'"):
-            password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
-            if len(password) < 12:
-                raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
-            repo.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)', ('admin', password_digest(password), 'admin'))
-        if os.getenv('WISYNC_ADMIN_EMAIL', '').strip():
-            # 관리자 알림·비밀번호 찾기 메일 주소. 내 정보 화면에서 바꿀 수도 있다.
-            repo.execute("UPDATE users SET email=? WHERE username='admin' AND email=''", (os.environ['WISYNC_ADMIN_EMAIL'].strip().lower(),))
+        with repo.connect(write=True) as db:
+            admin = db.execute("SELECT email FROM users WHERE username='admin'").fetchone()
+            if not admin:
+                password = os.getenv('WISYNC_ADMIN_PASSWORD', '')
+                if len(password) < 12:
+                    raise RuntimeError('WISYNC_ADMIN_PASSWORD에 12자 이상 암호를 설정해 주세요.')
+                db.execute('INSERT INTO users (username, digest, role) VALUES (?,?,?)',
+                           ('admin', password_digest(password), 'admin'))
+            email = os.getenv('WISYNC_ADMIN_EMAIL', '').strip().lower()
+            if email and (not admin or not admin['email']):
+                if email_owners(db, email):
+                    logging.warning('이미 사용 중인 관리자 초기 이메일을 적용하지 않았습니다.')
+                else:
+                    db.execute("UPDATE users SET email=? WHERE username='admin'", (email,))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
         port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')
