@@ -83,6 +83,19 @@ class Retention(unittest.TestCase):
         with patch.dict(os.environ, {'WISYNC_AUTO_DELETE': '0'}):
             self.assertEqual(retention.sweep(self.training, now=time.time() + 30 * DAY), [])
 
+    def test_sweep_warns_the_uploader_once_a_day_before(self):
+        # 만료 하루 전 경고 분기는 올린 사람(owner_username AS owner)에게만 한 번 알린다.
+        doc = self.sample()
+        repo = self.training.repo
+        repo.execute('UPDATE manuals SET created=? WHERE manual_id=?', (time.time() - 6.5 * DAY, doc['id']))
+        with patch.object(retention.mail, 'notify_admins') as notify:
+            self.assertEqual(retention.sweep(self.training), [])
+            self.assertEqual(retention.sweep(self.training), [])
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.args[2], 'expiring')
+        self.assertEqual(notify.call_args.args[-1], 'admin')
+        self.assertIsNotNone(repo.one('SELECT warned FROM manuals WHERE manual_id=?', (doc['id'],))['warned'])
+
 
 class Upgrade(unittest.TestCase):
     def test_manuals_made_before_update_start_counting_from_update(self):

@@ -14,6 +14,8 @@ from pathlib import Path
 
 from database.db.training import LATEST_VERSION, MIGRATIONS, Repository, refresh_email_keys
 
+DOWN = MIGRATIONS.parents[1] / 'rollback' / 'sqlite_012_down.sql'
+
 TABLES = ['users', 'manuals', 'courses', 'results', 'approved_snapshots', 'publication_requests',
           'password_resets', 'review_log', 'media_cleanup']
 
@@ -203,6 +205,34 @@ class KeyRename(unittest.TestCase):
                                  list(new.execute(f'PRAGMA foreign_key_list({table})')))
         old_objects = [row[:3] for row in schema(self.path)]
         self.assertEqual(old_objects, [row[:3] for row in schema(fresh)])
+
+    def test_reverse_rename_restores_v11_without_data_loss(self):
+        v11_schema = schema(self.path)
+        repo = Repository(self.path)
+        repo.execute("INSERT INTO review_log (manual_id,revision,created,actor_username,action) VALUES ('m1',2,20,'boss','추가')")
+        after = snapshot(self.path)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript(DOWN.read_text(encoding='utf-8'))
+        self.assertEqual(schema(self.path), v11_schema)  # 이름뿐 아니라 CREATE 문 전체가 v11과 같다.
+        self.assertEqual(snapshot(self.path), after)     # 업그레이드 뒤에 쌓인 행도 남는다.
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 11)
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+            self.assertEqual(db.execute("SELECT owner, username FROM manuals JOIN review_log ON review_log.manual=manuals.id "
+                                        "WHERE review_log.created=20").fetchone(), ('boss', 'boss'))
+        Repository(self.path)  # 다시 올려도 같은 v12가 된다.
+        self.assertEqual(snapshot(self.path), after)
+
+    def test_reverse_rename_on_v11_changes_nothing(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            with self.assertRaises(sqlite3.OperationalError):
+                db.executescript(DOWN.read_text(encoding='utf-8'))
+            db.rollback()
+        self.assertEqual(snapshot(self.path), self.before)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 11)
+            self.assertEqual(columns(db, 'manuals')[0], 'id')
 
     def test_newer_version_is_rejected(self):
         with closing(sqlite3.connect(self.path)) as db:

@@ -90,8 +90,13 @@ class ApiContract(unittest.TestCase):
         answers = [q['correct'] for q in published['body']['quiz']]
         record('POST /courses/{key}/results/quiz', self.call(
             learner, 'post', f'/api/courses/{course_key}/results/quiz', json={'answers': answers}).json())
+        self.call(learner, 'post', f'/api/courses/{course_key}/results/quiz', json={'answers': answers})
         record('GET /results admin', self.call(admin, 'get', '/api/results').json())
         results = record('GET /results learner', self.call(learner, 'get', '/api/results').json())
+        # 두 번 제출한 기록은 최근 것이 먼저 오고, 기록 순번(result_id AS id)은 제출 순서대로 커진다.
+        self.assertEqual(len(results), 2)
+        self.assertGreaterEqual(results[0]['created'], results[1]['created'])
+        self.assertEqual(results[0]['id'], results[1]['id'] + 1)
         requests = record('GET /publication-requests educator', self.call(educator, 'get', '/api/publication-requests').json())
         record('GET /publication-requests admin', self.call(admin, 'get', '/api/publication-requests').json())
         catalog = record('GET /catalog after publish', self.call(educator, 'get', '/api/catalog').json())
@@ -116,7 +121,8 @@ class ApiContract(unittest.TestCase):
         self.assertEqual(list(seen), list(expected))
         for name, value in expected.items():
             with self.subTest(endpoint=name):
-                self.assertEqual(seen[name], value)
+                # dict 비교는 키 순서를 무시하므로 순서를 보존한 JSON 문자열로 비교한다.
+                self.assertEqual(json.dumps(seen[name], ensure_ascii=False), json.dumps(value, ensure_ascii=False))
 
 
 if __name__ == '__main__':
