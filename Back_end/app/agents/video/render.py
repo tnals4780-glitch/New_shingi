@@ -5,6 +5,7 @@ from shutil import copyfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.theme import THEMES
 from Back_end.app.agents.video.voice import synthesize
 from Back_end.app.documents.extract import InputError
@@ -71,7 +72,8 @@ def scene_art(folder, item, number, page, lines, photo, fonts, colors):
     pic.save(folder / 'frame.png')
 
 
-def render_video(files, course, manual, scenes, settings, *, media=None, windows_voice=False):
+def render_video(files, course, manual, scenes, settings, *, media=None, windows_voice=False,
+                 encoding=codec.DEFAULT):
     folder = files / course
     folder.mkdir()
     ffmpeg, piper, model, font_path, theme = settings
@@ -112,7 +114,7 @@ def render_video(files, course, manual, scenes, settings, *, media=None, windows
                 duration = max(4, len(voice_text) / 6)
                 audio_args = ['-an', '-t', str(duration)]
             else:
-                audio_args = ['-i', 'speech.wav', '-af', 'apad=pad_dur=0.6', '-shortest',
+                audio_args = ['-i', 'speech.wav', '-af', 'apad=pad_dur=0.6',
                               '-c:a', 'aac', '-ar', '48000', '-ac', '1']
             if voice != 'silent' and selected.get('voice'):
                 copyfile(selected['voice'], folder / 'speech.wav')
@@ -123,10 +125,13 @@ def render_video(files, course, manual, scenes, settings, *, media=None, windows
                     raise InputError('Windows 한국어 음성 합성에 실패했습니다. 한국어 음성 설치를 확인하세요.') from None
             elif voice != 'silent':
                 synthesize(folder, voice_text, item['id'], settings, run)
+            if voice != 'silent':
+                # 음성 합성·녹음 파일이 준비된 뒤 길이를 읽어야 fixed 방식을 계산할 수 있다.
+                audio_args += codec.speech_end(encoding, folder / 'speech.wav')
             segment = f'segment-{len(segments):03d}.mp4'
             run([ffmpeg, '-nostdin', '-loglevel', 'error', '-y', '-loop', '1', '-framerate', '12',
                  '-i', 'frame.png', *audio_args,
-                 '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-pix_fmt', 'yuv420p',
+                 *codec.video_args(encoding), '-threads', '2', '-pix_fmt', 'yuv420p',
                  segment], folder)
             segments.append(segment)
     (folder / 'concat.txt').write_text(''.join(f"file '{segment}'\n" for segment in segments), encoding='utf-8')

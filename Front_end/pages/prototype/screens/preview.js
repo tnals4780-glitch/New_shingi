@@ -16,7 +16,7 @@ function previewData() {
   const steps = b.study_steps || []
   const byId = Object.fromEntries(steps.map((st) => [st.id, st]))
   return {
-    scenes: (b.scenes ?? steps).map((st, i) => ({ name: `${i + 1}단계 ${st.title}`, caption: st.detail })),
+    scenes: (b.scenes ?? steps).map((st, i) => ({ name: `${st.id || i + 1}단계 ${st.title}`, caption: st.detail })),
     games: b.cards && b.cards.length ? [{ title: '작업 순서 맞추기', bars: (b.order || []).map((id) => byId[id]?.title || id) }] : [],
     quiz: (b.quiz || []).map((q) => ({ q: q.prompt, a: q.choices[q.correct], step: `${q.step}단계` })),
     video: b.items?.video?.status === 'ready' ? Api.videoUrl(c.id) : null,
@@ -35,12 +35,18 @@ function playTime(s) {
 
 // 서버 자동 점검 결과 카드
 function liveChecks(s) {
+  if (s.course?.status === 'generating') return '<div class="card checks" id="checks"><h2>자동 점검</h2><p class="muted small">콘텐츠를 다 만들면 점검해요.</p></div>'
   const c = s.checks
   if (!c) return '<div class="card checks" id="checks"><h2>자동 점검</h2><p class="muted small">점검하는 중…</p></div>'
   const bad = c.checks.filter((x) => !x.ok).length
+  // 걸린 항목마다 고칠 수 있는 화면으로 보낸다
+  const fix = { issues: '/review', holds: '/review', revision: '/review', scenes: '/edit', quiz: '/edit', items: '/edit' }
   return `<div class="card checks" id="checks">
     <h2>자동 점검 ${c.passed ? '<span class="badge green">모두 통과</span>' : `<span class="badge orange">${bad}개 걸림</span>`}</h2>
-    <ul class="small check-list">${c.checks.map((x) => `<li class="${x.ok ? '' : 'bad'}">${x.ok ? '✓' : '⚠'} ${esc(x.label)}${x.detail ? ` · ${esc(x.detail)}` : ''}</li>`).join('')}</ul>
+    <ul class="small check-list">${c.checks.map((x) => `<li class="${x.ok ? '' : 'bad'}">${x.ok ? '✓' : '⚠'} ${esc(x.label)}${x.detail ? ` · ${esc(x.detail)}` : ''}${!x.ok && fix[x.id] ? ` <a class="link" href="#${fix[x.id]}">고치러 가기 ›</a>` : ''}
+      ${x.id === 'confirmed' ? `<ul class="confirmed-list">${(c.confirmed || []).map((v) => `<li>${v.step}단계 ${esc(v.title)} · <b>${esc(v.value)}</b> · 사유: ${esc(v.reason)} <a class="link" href="#/edit" data-fix="${v.step}">고치러 가기 ›</a></li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>
+    ${c.held?.length ? `<div class="notice orange small missing">확인 중이라 빠진 내용 ${c.held.length}개: ${c.held.map((h) => `${h.id}단계 ${esc(h.title)}`).join(', ')}<br>작업자 화면에도 이렇게 알려요. <a class="link" href="#/review">확인하러 가기 ›</a></div>` : ''}
+    ${s.course ? reviewLogLink({ id: s.course.manual }) : ''}
     <p class="muted small">화면 넘침은 위 "교육 화면"에서 직접 열어 확인해 주세요.</p></div>`
 }
 Pages['/preview'] = {
@@ -180,6 +186,7 @@ Pages['/preview'] = {
     const save = document.getElementById('capSave')
     if (save) save.onclick = () => { s.captions[s.scene] = document.getElementById('capInput').value; s.editing = false; render() }
     document.querySelectorAll('[data-edit]').forEach((a) => (a.onclick = () => { editState.tab = a.dataset.edit; editState.sel = 0 }))
+    document.querySelectorAll('[data-fix]').forEach((a) => (a.onclick = () => { editState.step = Number(a.dataset.fix) }))
     const cv = document.getElementById('confirmVal')
     if (cv) cv.onclick = () => { s.confirming = !s.confirming; render() }
     const cw = document.getElementById('confirmWhy')
