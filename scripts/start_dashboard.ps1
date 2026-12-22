@@ -118,6 +118,8 @@ try {
                 if (-not (Test-Path -LiteralPath $exe)) { throw 'Ollama is missing. Run scripts\setup.ps1 first.' }
                 $env:OLLAMA_HOST = "127.0.0.1:$port"
                 $env:OLLAMA_NO_CLOUD = '1'
+                # Two models on an 8 GB GPU slow image recognition about threefold, so keep one loaded.
+                if (-not $env:OLLAMA_MAX_LOADED_MODELS) { $env:OLLAMA_MAX_LOADED_MODELS = '1' }
                 $projectStore = Join-Path $root 'ai\models\ollama'
                 if (-not $env:OLLAMA_MODELS -and (Test-Path -LiteralPath (Join-Path $projectStore 'manifests'))) {
                     $env:OLLAMA_MODELS = $projectStore

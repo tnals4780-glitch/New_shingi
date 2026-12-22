@@ -96,6 +96,7 @@ function Start-Process {
     param($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru)
     if ($PassThru) {
         Write-Host 'MOCK-OLLAMA-ACTION'
+        Write-Host "MOCK-OLLAMA-MAX-LOADED=[$env:OLLAMA_MAX_LOADED_MODELS]"
         return [pscustomobject]@{ HasExited = $false }
     }
     Write-Host 'MOCK-BROWSER-ACTION'
@@ -186,8 +187,11 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         dashboard_listener=None,
         dashboard_port=None,
         admin_password="isolated-test-password",
+        model_listening=True,
+        extra_env=None,
     ):
         env = self.env.copy()
+        env.update(extra_env or {})
         env["WISYNC_ADMIN_PASSWORD"] = admin_password
         if dashboard_listener is not None:
             env["WISYNC_DASHBOARD_PORT"] = str(dashboard_listener.getsockname()[1])
@@ -197,11 +201,13 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         env["WISYNC_MODEL"] = "qwen3:4b" if model_api == "ollama" else ""
         env["WISYNC_MODEL_PORT"] = "0"
         model_listener = None
-        if model_api == "ollama":
+        if model_api == "ollama" and model_listening:
             model_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             model_listener.bind(("127.0.0.1", 0))
             model_listener.listen(1)
             env["WISYNC_MODEL_PORT"] = str(model_listener.getsockname()[1])
+        elif model_api == "ollama":
+            env["WISYNC_MODEL_PORT"] = str(self.closed_port())
         args = [
             "powershell.exe",
             "-NoProfile",
@@ -428,6 +434,34 @@ class StartDashboardExecutionerTests(unittest.TestCase):
         self.assertEqual(local.returncode, 0, local.stdout + local.stderr)
         self.assertRegex(local.stdout + local.stderr, r"(?i)(model not verified|not verified)")
         self.assertIn("WI-Sync mock server started", local.stdout)
+
+    def test_new_ollama_keeps_one_model_loaded_unless_user_set(self):
+        # The model port is closed, so the launcher starts its own (mocked) Ollama.
+        for user_value, expected in (("", "1"), ("3", "3")):
+            with self.subTest(user_value=user_value):
+                result = self.run_entrypoint(
+                    "free-port",
+                    "-Launch",
+                    "-NoBrowser",
+                    model_api="ollama",
+                    model_listening=False,
+                    extra_env={"OLLAMA_MAX_LOADED_MODELS": user_value},
+                )
+                output = result.stdout + result.stderr
+                self.assertIn(f"MOCK-OLLAMA-MAX-LOADED=[{expected}]", output)
+
+    def test_reused_ollama_is_not_given_max_loaded_models(self):
+        result = self.run_entrypoint(
+            "free-port",
+            "-Launch",
+            "-NoBrowser",
+            model_api="ollama",
+            extra_env={"OLLAMA_MAX_LOADED_MODELS": ""},
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertNotIn("MOCK-OLLAMA-MAX-LOADED", output)
+        self.assertIn("WI-Sync mock server started", output)
 
     def test_no_launch_flow_is_unchanged(self):
         result = self.run_entrypoint("free-port")
