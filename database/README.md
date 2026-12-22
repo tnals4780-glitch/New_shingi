@@ -105,3 +105,5 @@ SELECT username FROM users WHERE lower(trim(email)) IN (
 ~~~
 
 교육 서버는 DB 하나당 한 프로세스로 기동합니다. 서버 시작 시 중단 작업을 복구하므로 다른 서버가 같은 DB에서 실행 중이면 먼저 종료합니다. Repository를 별도로 열 때는 복구가 실행되지 않습니다.
+
+009는 중복 여부와 관계없이 results(course), publication_requests(manual), publication_requests(requester), password_resets(username)에 조회 인덱스를 추가합니다. 마지막 선택적 구간을 나누는 SQL 주석을 유지하세요.
