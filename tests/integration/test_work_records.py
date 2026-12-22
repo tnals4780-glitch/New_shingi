@@ -17,6 +17,7 @@ from Back_end.app.api.auth import password_digest
 from Back_end.app.documents import manuals as documents
 from Back_end.app.main import create_app
 from tests.integration import test_training
+from tests.integration.waiting import wait_for_status
 
 RENDER = 'Back_end.app.training.service.render_video'
 SOURCE = '1. 색종이를 준비합니다.\n2. 색깔별로 분류합니다.\n3. 수량을 기록합니다.\n4. 상자에 담습니다.\n5. 라벨을 붙입니다.'
@@ -119,19 +120,16 @@ class Records(unittest.TestCase):
 
     # ---- 변환 줄 ----
     def wait(self, key, statuses):
-        for _ in range(100):
-            doc = self.client.get(f'/api/manuals/{key}').json()
-            if doc['status'] in statuses:
-                return doc
-            time.sleep(.05)
-        self.fail(f'{statuses} 상태가 되지 않았습니다: {doc["status"]}')
+        return wait_for_status(self.client, f'/api/manuals/{key}', statuses.__contains__, statuses)
 
     def test_background_uploads_wait_in_line_and_can_be_deleted(self):
         gate, original = threading.Event(), documents.extract
+        timed_out = threading.Event()
         self.addCleanup(gate.set)
 
         def slow(*args):
-            gate.wait(10)
+            if not gate.wait(90):
+                timed_out.set()
             return original(*args)
 
         with patch.object(documents, 'extract', slow):
@@ -147,6 +145,7 @@ class Records(unittest.TestCase):
             for doc in (first, second):  # 변환 중·대기 중에도 지울 수 있다
                 self.assertEqual(self.client.delete(f'/api/manuals/{doc["id"]}').status_code, 200)
             gate.set()
+            self.assertFalse(timed_out.is_set(), '변환 대기 해제 신호 누락')
             done = self.wait(third['id'], ['draft', 'needs_review'])
             self.wait(fourth['id'], ['draft', 'needs_review'])
         self.assertEqual(len(done['outline']), 5)
