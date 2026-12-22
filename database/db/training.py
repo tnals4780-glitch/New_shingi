@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -7,6 +8,34 @@ from contextlib import contextmanager
 from pathlib import Path
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / 'migrations' / 'sqlite'
+
+
+LATEST_VERSION = 9
+
+
+def migration_files():
+    files = sorted(MIGRATIONS.glob('*.sql'))
+    numbers = []
+    for path in files:
+        match = re.fullmatch(r'([0-9]{3})_.+\.sql', path.name)
+        if not match or not path.is_file():
+            raise RuntimeError(f'잘못된 SQLite 이관 파일: {path.name}')
+        numbers.append(int(match[1]))
+    if numbers != list(range(1, LATEST_VERSION + 1)):
+        raise RuntimeError(f'SQLite 이관 번호 누락 또는 중복: {numbers}')
+    return files
+
+
+def apply_sql(db, path):
+    # executescript의 암묵적 COMMIT을 피하고 트리거 본문도 한 문장으로 실행한다.
+    statement = ''
+    for char in path.read_text(encoding='utf-8'):
+        statement += char
+        if char == ';' and sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ''
+    if statement.strip():
+        db.execute(statement)
 
 
 def dump(value):
@@ -24,7 +53,7 @@ def email_owners(db, email):
                       (email.strip().lower(),)).fetchall()
 
 
-def ensure_email_index(db):
+def ensure_email_index(db, path):
     # 중복이 남아 있으면 데이터는 보존하고 다음 기동 때 다시 시도한다.
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='users_unique_email'").fetchone():
         return
@@ -34,29 +63,29 @@ def ensure_email_index(db):
     if duplicates:
         logging.warning('중복 이메일 %d개로 고유 인덱스 생성을 보류합니다. 중복 해소 후 재기동하세요.', duplicates)
     else:
-        db.execute((MIGRATIONS / '009_email.sql').read_text(encoding='utf-8'))
+        apply_sql(db, path)
 
 
 class Repository:
     def __init__(self, path):
         self.path = path
-        with self.connect() as db:
-            # executescript starts its own transaction. Version and SQL commit together.
+        files = migration_files()
+        with self.connect(write=True) as db:
             version = db.execute('PRAGMA user_version').fetchone()[0]
+            if not 0 <= version <= LATEST_VERSION:
+                raise RuntimeError(f'지원하지 않는 SQLite 버전: {version}')
             version = self._bridge_directory_numbering(db, version)
-            for migration in sorted(MIGRATIONS.glob('*.sql')):
-                number = int(migration.name.split('_', 1)[0])
+            for number, migration in enumerate(files, 1):
                 if number == 9:
-                    db.execute('BEGIN IMMEDIATE')
-                    ensure_email_index(db)
-                    if version < 9:
-                        db.execute('PRAGMA user_version = 9')
-                    db.commit()
+                    ensure_email_index(db, migration)
                 elif number > version:
-                    db.executescript(
-                        'BEGIN IMMEDIATE;\n' + migration.read_text(encoding='utf-8') +
-                        f'\nPRAGMA user_version = {number};\nCOMMIT;'
-                    )
+                    apply_sql(db, migration)
+            if version != LATEST_VERSION:
+                db.execute(f'PRAGMA user_version = {LATEST_VERSION}')
+
+    def recover_interrupted_jobs(self):
+        """단일 교육 서버의 시작 단계에서만 호출한다."""
+        with self.connect(write=True) as db:
             db.execute("UPDATE courses SET status='failed', error='서버가 재시작됐습니다. 다시 생성해 주세요.' WHERE status='generating'")
             db.execute('''UPDATE manuals SET status='unreadable', error='변환하던 중 서버가 재시작됐습니다. 다시 올려 주세요.'
                           WHERE status='converting' ''')
@@ -74,12 +103,8 @@ class Repository:
         manuals = {row[1] for row in db.execute('PRAGMA table_info(manuals)')}
         if 'directory_account_id' not in users or 'owner' in manuals:
             return version
-        version += 1
-        db.executescript(
-            'BEGIN IMMEDIATE;\n' + (MIGRATIONS / '006_review_log.sql').read_text(encoding='utf-8') +
-            f'\nPRAGMA user_version = {version};\nCOMMIT;'
-        )
-        return version
+        apply_sql(db, MIGRATIONS / '006_review_log.sql')
+        return version + 1
 
     @contextmanager
     def connect(self, write=False):

@@ -1,6 +1,8 @@
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 
@@ -84,3 +86,42 @@ class AppliedNumbering(unittest.TestCase):
             repo.execute("UPDATE users SET email='' WHERE username='second'")
             with self.assertRaises(sqlite3.IntegrityError):
                 Repository(path).execute("UPDATE users SET email='a@example.com' WHERE username='second'")
+
+
+class MigrationSafety(unittest.TestCase):
+    def test_files(self):
+        from database.db.training import migration_files
+        with tempfile.TemporaryDirectory() as directory, patch('database.db.training.MIGRATIONS', Path(directory)):
+            with self.assertRaises(RuntimeError):
+                migration_files()
+            for path in MIGRATIONS.glob('*.sql'):
+                if not path.name.startswith('003'):
+                    (Path(directory) / path.name).touch()
+            with self.assertRaises(RuntimeError):
+                migration_files()
+            (Path(directory) / '003_example.sql').touch()
+            (Path(directory) / '003_again.sql').touch()
+            with self.assertRaises(RuntimeError):
+                migration_files()
+
+    def test_future(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'future.sqlite'
+            with closing(sqlite3.connect(path)) as db:
+                db.execute('PRAGMA user_version=999')
+            with self.assertRaises(RuntimeError):
+                Repository(path)
+
+    def test_concurrent_upgrade_and_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'current.sqlite'
+            build(path, ['006_review_log.sql', '007_directory.sql', '008_directory_guard.sql'], 8)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                repos = list(pool.map(Repository, [path]*4))
+            repo = repos[0]
+            repo.execute("UPDATE manuals SET status='converting'")
+            self.assertEqual(Repository(path).one('SELECT status FROM manuals')['status'], 'converting')
+            repo.recover_interrupted_jobs()
+            self.assertEqual(repo.one('SELECT status FROM manuals')['status'], 'unreadable')
+            self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
+            self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
