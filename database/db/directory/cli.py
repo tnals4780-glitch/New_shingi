@@ -56,12 +56,26 @@ def report(result):
 
 
 def activate(db):
-    token = getpass.getpass('활성화 코드: ')
-    password = getpass.getpass('새 비밀번호: ')
-    if password != getpass.getpass('비밀번호 확인: '):
+    try:
+        token = getpass.getpass('활성화 코드: ')
+        password = getpass.getpass('새 비밀번호: ')
+        confirm = getpass.getpass('비밀번호 확인: ')
+    except EOFError:
+        raise DirectoryError('입력이 중단되었습니다. 대화형 터미널에서 다시 실행하세요.') from None
+    if password != confirm:
         raise DirectoryError('비밀번호 확인이 일치하지 않습니다.')
     if not activate_account(db, token, password):
         raise DirectoryError('만료되었거나 사용할 수 없는 활성화 코드입니다.')
+
+
+def department(db, code, name):
+    code, name = code.strip(), name.strip()
+    if not code or not name or not code.isprintable() or not name.isprintable():
+        raise DirectoryError('부서 코드와 이름에는 제어 문자 없이 값을 입력하세요.')
+    db.execute('''
+        INSERT INTO wisync.departments(code, name) VALUES (%s, %s)
+        ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name
+    ''', (code, name))
 
 
 def issue_admin(db, employee_number, login_id):
@@ -81,10 +95,7 @@ def run(argv=None):
                 case 'migrate':
                     migrate(db)
                 case 'department':
-                    db.execute('''
-                        INSERT INTO wisync.departments(code, name) VALUES (%s, %s)
-                        ON CONFLICT (code) DO UPDATE SET name=EXCLUDED.name
-                    ''', (args.code.strip(), args.name.strip()))
+                    department(db, args.code, args.name)
                 case 'import':
                     return report(roster(db, args.csv, approval=args.approve,
                                          employee_width=args.employee_width,

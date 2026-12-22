@@ -127,6 +127,10 @@ class DirectoryIntegration(Cluster):
         self.assertEqual(employee, {'id': first_id, 'code': '002'})
         self.assertEqual(accounts.lookup_session(self.db, session)['roles'], ['educator', 'learner'])
         self.db.commit()
+        # 손상된 해시가 저장되어 있어도 로그인은 예외 없이 거절됩니다.
+        self.db.execute("UPDATE wisync.user_accounts SET password_hash='$argon2id$broken' WHERE login_id='synthetic100'")
+        self.assertIsNone(accounts.start_session(self.db, 'synthetic100', 'Synthetic example password'))
+        self.db.commit()
         accounts.disable_account(self.db, 'synthetic100')
         self.assertIsNone(accounts.lookup_session(self.db, session))
         self.assertIsNone(accounts.start_session(self.db, 'synthetic100', 'Synthetic example password'))

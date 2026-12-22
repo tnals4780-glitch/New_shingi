@@ -4,12 +4,22 @@ import re
 import secrets
 
 from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
+from argon2.exceptions import InvalidHashError, VerificationError
 
 from .postgres import DirectoryError
 
 HASHER = PasswordHasher()
 LOGIN_ID = re.compile(r'[a-z0-9][a-z0-9_.-]{2,63}', re.ASCII)
+# 없는 계정에도 같은 비용으로 검증해 응답 시간으로 아이디 존재 여부를 알 수 없게 한다.
+DUMMY_HASH = HASHER.hash(secrets.token_urlsafe(24))
+
+
+def password_matches(password_hash, password):
+    """불일치·손상된 해시 모두 False. 손상된 해시로 로그인 예외가 나지 않게 한다."""
+    try:
+        return HASHER.verify(password_hash, password)
+    except (VerificationError, InvalidHashError):
+        return False
 
 
 def normalize_login(value):
@@ -85,11 +95,12 @@ def activate_account(db, token, password):
 
 
 def start_session(db, login_id, password):
+    if len(password) > 128:
+        return None
     try:
         login_id = normalize_login(login_id)
     except DirectoryError:
-        return None
-    if len(password) > 128:
+        password_matches(DUMMY_HASH, password)
         return None
     with db.transaction():
         account = db.execute('''
@@ -98,10 +109,9 @@ def start_session(db, login_id, password):
             WHERE a.login_id=%s AND a.status='active' AND e.employment_status='employed'
         ''', (login_id,)).fetchone()
         if account is None:
+            password_matches(DUMMY_HASH, password)
             return None
-        try:
-            HASHER.verify(account['password_hash'], password)
-        except VerifyMismatchError:
+        if not password_matches(account['password_hash'], password):
             return None
         token = secrets.token_urlsafe(32)
         # 확인과 발급 사이에 비밀번호·상태가 바뀌었으면 세션을 만들지 않습니다.
