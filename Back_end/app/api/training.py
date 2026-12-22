@@ -48,12 +48,12 @@ class SessionBook:
         self.lock = Lock()
         self.dummy_digest = password_digest(secrets.token_hex(24))
 
-    def start(self, username, role):
+    def start(self, username, version):
         with self.lock:
             now = time.monotonic()
             self.tokens = {key: value for key, value in self.tokens.items() if value[2] > now}
             key = secrets.token_urlsafe(32)
-            self.tokens[key] = (username, role, now + TTL)
+            self.tokens[key] = (username, version, now + TTL)
             return key
 
     def identify(self, token):
@@ -112,7 +112,11 @@ def identity(request: Request):
     user = request.app.state.sessions.identify(request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(401, '로그인해 주세요.')
-    return user
+    current = request.app.state.training.repo.one(
+        'SELECT role FROM users WHERE username=? AND session_version=? AND enabled=1', user)
+    if not current:
+        raise HTTPException(401, '다시 로그인해 주세요.')
+    return user[0], current['role']
 
 
 def admin(user=Depends(identity)):
@@ -175,14 +179,28 @@ def login(payload: Login, request: Request, response: Response, training=Depends
     sessions.check_rate(ip)
     tries = sessions.count_try(ip)
     user = training.repo.one('SELECT * FROM users WHERE username=?', (payload.username,))
-    valid = password_matches(payload.password, user['digest'] if user else sessions.dummy_digest)
-    if not user or not valid:
+    valid = password_matches(payload.password, user['digest'] if user and user['digest'] != '!' else sessions.dummy_digest)
+    if not user or user['digest'] == '!' or not user['enabled'] or not valid:
         if tries >= MAX_FAILURES:
             raise HTTPException(429, LOCKED, headers={'Retry-After': str(LOCK_SECONDS)})
         raise HTTPException(401, '계정 또는 암호를 확인해 주세요.')
     sessions.forgive(ip)
+    if user['must_change']:
+        if not payload.new_password:
+            raise HTTPException(409, '첫 로그인입니다. 새 비밀번호를 입력하세요.')
+        valid_new_password(payload.new_password)
+        if payload.new_password == payload.password:
+            raise InputError('현재 암호와 다른 암호를 입력하세요.')
+        with training.repo.connect(write=True) as db:
+            changed = db.execute('''UPDATE users SET digest=?, must_change=0, session_version=session_version+1
+                WHERE username=? AND enabled=1 AND must_change=1 AND digest=? AND session_version=?''',
+                (password_digest(payload.new_password), payload.username, user['digest'], user['session_version']))
+            if not changed.rowcount:
+                raise HTTPException(401, '다시 로그인해 주세요.')
+            db.execute('DELETE FROM password_resets WHERE username=?', (payload.username,))
+        user['session_version'] += 1
     sessions.close(request.cookies.get(COOKIE))
-    token = sessions.start(user['username'], user['role'])
+    token = sessions.start(user['username'], user['session_version'])
     response.set_cookie(COOKIE, token, httponly=True, samesite='strict', max_age=TTL,
                         secure=os.getenv('WISYNC_SECURE_COOKIE') == '1')
     return {'username': user['username'], 'role': user['role']}
@@ -201,9 +219,10 @@ def whoami(user=Depends(identity), training=Depends(service)):
 
 
 def check_password(training, username, password):
-    user = training.repo.one('SELECT digest FROM users WHERE username=?', (username,))
+    user = training.repo.one('SELECT digest FROM users WHERE enabled=1 AND username=?', (username,))
     if not user or not password_matches(password, user['digest']):
         raise InputError('지금 비밀번호가 맞지 않아요.')
+    return user['digest']
 
 
 def valid_new_password(password):
@@ -253,13 +272,16 @@ def reset_digest(token):
 def forgot(payload: Forgot, request: Request, training=Depends(service)):
     """재설정 링크(30분, 한 번만)를 메일로 보낸다. 가입 여부를 드러내지 않게 늘 같은 답을 준다."""
     request.app.state.sessions.check_rate(client_ip(request))
-    user = training.repo.one('SELECT username, email FROM users WHERE email=?', (payload.email.lower(),)) if payload.email else None
-    if user:
-        token = secrets.token_urlsafe(32)
-        with training.repo.connect(write=True) as db:
+    with training.repo.connect(write=True) as db:
+        user = db.execute("""SELECT username, email FROM users
+                             WHERE enabled=1 AND digest<>'!' AND email<>'' AND email=?""",
+                          (payload.email.lower(),)).fetchone()
+        if user:
+            token = secrets.token_urlsafe(32)
             db.execute('DELETE FROM password_resets WHERE username=? OR expires<?', (user['username'], time.time()))
             db.execute('INSERT INTO password_resets (token, username, expires) VALUES (?,?,?)',
                        (reset_digest(token), user['username'], time.time() + RESET_TTL))
+    if user:
         link = f'{origin(request)}/assets/pages/prototype/index.html?reset={token}#/pwreset'
         later(mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
               f'{user["username"]} 계정의 비밀번호를 새로 정하려면 30분 안에 아래 링크를 여세요. 링크는 한 번만 쓸 수 있어요.\n\n{link}\n\n'
@@ -268,7 +290,9 @@ def forgot(payload: Forgot, request: Request, training=Depends(service)):
 
 
 def live_reset(db, token):
-    row = db.execute('SELECT username, expires, used FROM password_resets WHERE token=?', (reset_digest(token),)).fetchone()
+    row = db.execute("""SELECT r.username, r.expires, r.used
+        FROM password_resets r JOIN users u ON u.username=r.username
+        WHERE r.token=? AND u.enabled=1 AND u.digest<>'!'""", (reset_digest(token),)).fetchone()
     if not row or row['used'] or row['expires'] < time.time():
         raise HTTPException(410, '링크가 만료됐거나 이미 쓴 링크예요.')
     return row
@@ -287,7 +311,7 @@ def reset_password(payload: PasswordReset, request: Request, training=Depends(se
     with training.repo.connect(write=True) as db:
         row = live_reset(db, payload.token)
         db.execute('UPDATE password_resets SET used=? WHERE token=?', (time.time(), reset_digest(payload.token)))
-        db.execute('UPDATE users SET digest=? WHERE username=?', (password_digest(payload.new), row['username']))
+        db.execute('UPDATE users SET digest=?, session_version=session_version+1 WHERE username=? AND enabled=1', (password_digest(payload.new), row['username']))
     request.app.state.sessions.close_user(row['username'])
     request.app.state.sessions.forgive(client_ip(request))  # 메일 링크로 본인을 확인했으니 바로 로그인할 수 있게
     return {'ok': True}
@@ -295,9 +319,11 @@ def reset_password(payload: PasswordReset, request: Request, training=Depends(se
 
 @routes.post('/me/password')
 def change_password(payload: PasswordChange, request: Request, user=Depends(identity), training=Depends(service)):
-    check_password(training, user[0], payload.current)
+    old = check_password(training, user[0], payload.current)
     valid_new_password(payload.new)
-    training.repo.execute('UPDATE users SET digest=? WHERE username=?', (password_digest(payload.new), user[0]))
+    if not training.repo.execute('UPDATE users SET digest=? WHERE username=? AND enabled=1 AND digest=?',
+                                 (password_digest(payload.new), user[0], old)):
+        raise HTTPException(401, '다시 로그인해 주세요.')
     request.app.state.sessions.close_user(user[0], keep=request.cookies.get(COOKIE))
     return {'ok': True}
 
@@ -309,6 +335,9 @@ def leave(payload: PasswordCheck, request: Request, response: Response, user=Dep
         raise HTTPException(409, '관리자 계정은 탈퇴할 수 없어요. 다른 관리자에게 계정 정리를 요청해 주세요.')
     check_password(training, user[0], payload.password)
     with training.repo.connect(write=True) as db:
+        if db.execute('SELECT 1 FROM users WHERE username=? AND directory_account_id IS NOT NULL',
+                      (user[0],)).fetchone():
+            raise HTTPException(409, '사원 계정은 탈퇴할 수 없습니다. 운영자에게 문의하세요.')
         db.execute('DELETE FROM results WHERE username=?', (user[0],))
         db.execute('DELETE FROM publication_requests WHERE requester=?', (user[0],))
         db.execute('DELETE FROM users WHERE username=?', (user[0],))
@@ -322,8 +351,12 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
     if len(payload.password) < 12:
         raise InputError('학습자 암호는 12자 이상이어야 합니다.')
     try:
-        training.repo.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
-                              (payload.username, password_digest(payload.password), payload.role, payload.email.lower()))
+        digest = password_digest(payload.password)
+        with training.repo.connect(write=True) as db:
+            if db.execute('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', (payload.username,)).fetchone():
+                raise InputError('이미 사용 중인 아이디입니다.')
+            db.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
+                       (payload.username, digest, payload.role, payload.email.lower()))
     except sqlite3.IntegrityError as exc:
         raise InputError('이미 사용 중인 아이디입니다.') from exc
     return {'username': payload.username}
