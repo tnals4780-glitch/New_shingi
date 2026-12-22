@@ -91,3 +91,10 @@ def test_disabled_reset(app):
                  (reset_digest(token), time.time() + 60))
     assert client.get('/api/password/reset', params={'token': token}).status_code == 410
     assert client.post('/api/password/reset', json={'token': token, 'new': secrets.token_hex(18)+'a1'}).status_code == 410
+
+
+def test_number_preflight(app, caplog):
+    _, repo = app
+    assert refresh(repo, employee(1, '사번'), employee(2, 'AdMiN'), employee(3, 'A'*41), employee(4, 'good')) == 3
+    assert '사번 3건' in caplog.text
+    assert repo.many('SELECT username FROM users WHERE directory_account_id IS NOT NULL') == [{'username': 'good'}]
