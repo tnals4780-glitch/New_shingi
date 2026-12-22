@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from Back_end.app.agents.registry import GENERATORS, resolve
+from Back_end.app.agents.video import encoding as codec
 from Back_end.app.agents.video.theme import THEMES
 from Back_end.app.agents.video.resources import settings
 from Back_end.app.documents.extract import InputError
@@ -71,11 +72,16 @@ def create_app():
             renderer = (renderer[0], renderer[1], str(Path(renderer[2]).resolve()), renderer[3], renderer[4])
         if renderer[4] not in THEMES:
             raise RuntimeError('지원하지 않는 영상 테마입니다.')
+        try:
+            encoding = codec.configured()
+        except InputError as exc:
+            raise RuntimeError(str(exc)) from None
         generators = {kind: resolve(kind, os.getenv(f'WISYNC_{kind.upper()}_GENERATOR', 'default'))
                       for kind in GENERATORS}
         pool = ThreadPoolExecutor(max_workers=1)
         app.state.training = Training(repo, assets, model, renderer, pool, generators,
-                                      windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision)
+                                      windows_voice=os.getenv('WISYNC_WINDOWS_TTS') == '1', vision=vision,
+                                      encoding=encoding)
         app.state.sessions = SessionBook()
         cleaner = asyncio.create_task(clean_expired(app.state.training))
         try:
