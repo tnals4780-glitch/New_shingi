@@ -35,7 +35,7 @@ async def clean_expired(training):
     every = max(60, int(os.getenv('WISYNC_SWEEP_SECONDS', '600')))
     while True:
         try:
-            await asyncio.to_thread(retention.sweep, training)
+            await asyncio.get_running_loop().run_in_executor(training.notifications, retention.sweep, training)
         except Exception:  # 지우기가 실패해도 서버는 계속 돈다. 다음 차례에 다시 한다.
             logging.getLogger(__name__).exception('자동 삭제 중 오류')
         await asyncio.sleep(every)
@@ -102,6 +102,7 @@ def create_app():
             app.state.training.closing = True
             notifications.shutdown(wait=True)
             pool.shutdown(wait=True, cancel_futures=False)
+            app.state.training.delivery.shutdown()
 
     app = FastAPI(title='WI-Sync', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 

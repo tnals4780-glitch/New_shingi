@@ -252,7 +252,10 @@ def later(training, fn, *args):
         except Exception:
             logging.getLogger(__name__).exception('메일 알림 처리 실패')
 
-    training.notifications.submit(run)
+    try:
+        training.notifications.submit(run)
+    except RuntimeError:
+        logging.getLogger(__name__).warning('알림 작업 등록 실패', exc_info=True)
 
 
 def outbox(training):
@@ -310,7 +313,7 @@ def forgot(payload: Forgot, request: Request, training=Depends(service)):
                        (reset_digest(token), user['username'], time.time() + RESET_TTL))
     if user:
         link = f'{origin(request)}/assets/pages/prototype/index.html?reset={token}#/pwreset'
-        later(training, mail.send, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
+        later(training, training.delivery.submit, outbox(training), user['email'], '[WI-Sync] 비밀번호 재설정 링크',
               f'{user["username"]} 계정의 비밀번호를 새로 정하려면 30분 안에 아래 링크를 여세요. 링크는 한 번만 쓸 수 있어요.\n\n{link}\n\n'
               '요청하지 않았다면 이 메일은 무시해 주세요.')
     return {'ok': True, 'minutes': RESET_TTL // 60}

@@ -81,6 +81,8 @@ class Mail(Account):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.dict(os.environ, WISYNC_SMTP_HOST=''))
+        from Back_end.app.messaging import mail
+        self.enterContext(patch.object(self.admin.app.state.training.delivery, 'submit', mail.send))
         self.enterContext(patch('Back_end.app.api.training.later', lambda training, fn, *args: fn(*args)))
 
     def outbox(self):
