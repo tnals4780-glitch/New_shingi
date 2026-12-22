@@ -140,8 +140,8 @@ def login(payload: Login, request: Request, response: Response, training=Depends
     sessions = request.app.state.sessions
     sessions.check_rate(request.client.host if request.client else 'local')
     user = training.repo.one('SELECT * FROM users WHERE username=?', (payload.username,))
-    valid = password_matches(payload.password, user['digest'] if user else sessions.dummy_digest)
-    if not user or not user['enabled'] or not valid:
+    valid = password_matches(payload.password, user['digest'] if user and user['digest'] != '!' else sessions.dummy_digest)
+    if not user or user['digest'] == '!' or not user['enabled'] or not valid:
         raise HTTPException(401, '계정 또는 암호를 확인해 주세요.')
     sessions.close(request.cookies.get(COOKIE))
     token = sessions.start(user['username'], user['session_version'])
