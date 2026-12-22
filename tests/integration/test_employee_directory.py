@@ -91,6 +91,60 @@ class DirectoryIntegration(Cluster):
     def apply(self, preview):
         return roster(self.db, self.path, approval=preview['approval'], employee_width=4, department_width=3)
 
+    def test_training_sync(self):
+        from fastapi.testclient import TestClient
+        from Back_end.app.main import create_app
+        from database.db.directory.sync_training import initialize, sync
+
+        password = secrets.token_hex(20) + 'a1'
+        with patch.dict(os.environ, WISYNC_DATA_DIR=str(self.path.parent), WISYNC_ADMIN_PASSWORD=password,
+                        WISYNC_SECURE_COOKIE='', WISYNC_ENABLE_VOICE='0'), TestClient(create_app()) as client:
+            repo = client.app.state.training.repo
+            pg = self.db
+            pg.execute("""INSERT INTO wisync.employees(employee_number,name,department_id)
+                          SELECT n,'동명',id FROM wisync.departments CROSS JOIN
+                          unnest(ARRAY['00777','admin','00888']) n WHERE code='001'""")
+            pg.execute("""INSERT INTO wisync.user_accounts(employee_id,login_id,status,password_hash)
+                          SELECT id,'login-'||employee_number,'active',%s FROM wisync.employees
+                          WHERE employee_number IN ('00777','admin')""", (accounts.HASHER.hash('different'),))
+            pg.execute("""INSERT INTO wisync.account_roles SELECT a.id,r.code FROM wisync.user_accounts a
+                          CROSS JOIN wisync.roles r WHERE login_id='login-00777'""")
+            self.addCleanup(pg.rollback)
+
+            def refresh():
+                with repo.connect(write=True) as db:
+                    self.assertEqual(sync(db, pg), 1)
+
+            def login(name):
+                return client.post('/api/login', json={'username': name, 'password': password})
+
+            refresh()
+            self.assertEqual(len(repo.many("SELECT * FROM users WHERE username IN ('admin','00777','00888')")), 2)
+            self.assertEqual(login('admin').status_code, 200)
+            self.assertEqual(login('00777').status_code, 401)
+            with repo.connect(write=True) as db:
+                initialize(db, '00777', password)
+            refresh()
+            self.assertEqual(login('00777').json()['role'], 'admin')
+            self.assertEqual(client.get('/api/manuals').status_code, 200)
+            pg.execute("""DELETE FROM wisync.account_roles WHERE role_code='admin' AND account_id IN
+                          (SELECT id FROM wisync.user_accounts WHERE login_id='login-00777')""")
+            refresh()
+            self.assertEqual(client.get('/api/session').json()['role'], 'educator')
+            self.assertEqual(client.get('/api/manuals').status_code, 403)
+            pg.execute("UPDATE wisync.user_accounts SET status='disabled' WHERE login_id='login-00777'")
+            refresh()
+            self.assertEqual(client.get('/api/session').status_code, 401)
+            pg.execute("UPDATE wisync.user_accounts SET status='active' WHERE login_id='login-00777'")
+            refresh()
+            self.assertEqual(client.get('/api/session').status_code, 401)
+            self.assertEqual(login('00777').status_code, 200)
+            pg.execute("UPDATE wisync.employees SET employment_status='terminated' WHERE employee_number='00777'")
+            refresh()
+            self.assertEqual(login('00777').status_code, 401)
+            self.assertEqual(client.get('/api/session').status_code, 401)
+
+
     def test_migration_checksum_is_pinned(self):
         applied = self.db.execute('SELECT name FROM wisync.schema_migrations ORDER BY name').fetchall()
         self.assertEqual([row['name'] for row in applied],
