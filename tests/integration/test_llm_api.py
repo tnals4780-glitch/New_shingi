@@ -12,7 +12,7 @@ class LocalApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.requests = []
         self.answer = "테스트 응답"
-        self.models = [{"name": "qwen3:4b"}]
+        self.models = [{"name": "qwen3.5:9b"}]
 
         def ollama(request):
             self.requests.append(request)
@@ -34,7 +34,7 @@ class LocalApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_health_does_not_infer(self):
         result = await self.api.get("/api/llm/health")
-        self.assertEqual(result.json(), {"model": "qwen3:4b", "status": "ready"})
+        self.assertEqual(result.json(), {"model": "qwen3.5:9b", "status": "ready"})
         self.assertEqual(self.requests[0].url.path, "/api/tags")
         self.models = []
         self.assertEqual((await self.api.get("/api/llm/health")).status_code, 503)

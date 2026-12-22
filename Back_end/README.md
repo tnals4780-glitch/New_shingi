@@ -96,9 +96,9 @@ $json = @{ message = '한국어로 짧게 인사해 주세요.' } | ConvertTo-Js
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/llm/chat -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json))
 ```
 
-기본값은 `127.0.0.1:11435`와 `qwen3:4b`입니다. 다른 로컬 서버를 사용할 때만 FastAPI 실행 전 해당 터미널에서 `$env:WISYNC_MODEL_PORT`, `$env:WISYNC_MODEL`을 지정합니다. 이 진입점은 `.env`를 자동으로 읽지 않습니다.
+기본값은 `127.0.0.1:11435`와 `qwen3.5:9b`입니다. 다른 로컬 서버를 사용할 때만 FastAPI 실행 전 해당 터미널에서 `$env:WISYNC_MODEL_PORT`, `$env:WISYNC_MODEL`을 지정합니다. 이 진입점은 `.env`를 자동으로 읽지 않습니다.
 
-PDF 작업 이미지 검수는 로컬 Ollama의 Qwen3-VL 4B Instruct를 사용합니다. 최초 1회 `$env:OLLAMA_HOST='127.0.0.1:11435'; ollama pull qwen3-vl:4b-instruct`를 실행합니다. 직접 FastAPI를 실행할 때는 `WISYNC_VISION_MODEL=qwen3-vl:4b-instruct`를 지정합니다. 이미지 유형을 판별하고 원문에서 확인되는 부품 표기를 표시합니다. 빨간 화살표와 원·사각형 위치는 좌표 후보로 표시되며 담당자가 선택 후 검토를 저장할 수 있습니다. 형식 오류는 축소 이미지로 재시도합니다. 사진이나 도면의 의미와 작업 위치는 담당자 검수 초안으로 취급합니다.
+PDF 작업 이미지 검수도 텍스트와 같은 로컬 Ollama 모델 `qwen3.5:9b`를 기본으로 사용합니다. 한 모델만 올라가므로 질문과 이미지 검수 사이에 모델을 다시 적재하지 않습니다. 최초 1회 `$env:OLLAMA_HOST='127.0.0.1:11435'; ollama pull qwen3.5:9b`를 실행합니다. 실행기(`scripts/start_dashboard.ps1`)는 `WISYNC_MODEL`과 `WISYNC_VISION_MODEL`이 비어 있으면 이 모델을 지정하고, 사용자가 지정한 값은 그대로 따릅니다. 직접 FastAPI를 실행할 때는 `WISYNC_VISION_MODEL=qwen3.5:9b`를 지정합니다. 이미지 유형을 판별하고 원문에서 확인되는 부품 표기를 표시합니다. 빨간 화살표와 원·사각형 위치는 좌표 후보로 표시되며 담당자가 선택 후 검토를 저장할 수 있습니다. 형식 오류는 축소 이미지로 재시도합니다. 사진이나 도면의 의미와 작업 위치는 담당자 검수 초안으로 취급합니다.
 
 잘못된 요청은 422, 다른 생성 요청이 처리 중이면 429, 모델 응답 오류는 502, 서버나 모델을 사용할 수 없으면 503, 추론 시간 초과는 504입니다. 오류 안내는 응답의 `detail`에서 확인합니다.
 

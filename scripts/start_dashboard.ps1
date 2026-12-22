@@ -3,6 +3,8 @@ param([switch]$Launch, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $dashboard = 'http://127.0.0.1:8765'
 $login = "$dashboard/"
+# Default for text, PDF, RAG and Vision; WISYNC_MODEL and WISYNC_VISION_MODEL still override it.
+$defaultModel = 'qwen3.5:9b'
 function Test-LocalPortListening {
     # A closed loopback port can look like a timeout, so read the listener table instead of connecting.
     param([int]$Port)
@@ -55,14 +57,14 @@ function Write-ReuseWarnings {
         if ($null -eq $tags) {
             Write-Warning "Ollama does not answer at http://127.0.0.1:$Port. AI features may fail. Run scripts\start.ps1 to start it."
         } elseif ($Model -notin @($tags.models.name)) {
-            Write-Warning "Model $Model is missing at http://127.0.0.1:$Port. AI features may fail. Run scripts\download_models.ps1."
+            Write-Warning "Model $Model is missing at http://127.0.0.1:$Port. AI features may fail. Install it on that Ollama (OLLAMA_HOST=127.0.0.1:$Port, ollama pull $Model)."
         }
     }
     Write-Host 'The image recognition (Vision) setting of the running server cannot be checked from here.'
 }
 if ($Launch) {
     $modelApi = if ($env:WISYNC_MODEL_API) { $env:WISYNC_MODEL_API } else { 'ollama' }
-    $model = if ($env:WISYNC_MODEL) { $env:WISYNC_MODEL } else { 'qwen3:4b' }
+    $model = if ($env:WISYNC_MODEL) { $env:WISYNC_MODEL } else { $defaultModel }
     $port = if ($env:WISYNC_MODEL_PORT) { $env:WISYNC_MODEL_PORT } else { '11435' }
     if (Test-LocalPortListening ([uri]$dashboard).Port) {
         Assert-WISyncServer $dashboard
@@ -101,8 +103,9 @@ try {
     }
     if ($firstRun -and $env:WISYNC_ADMIN_PASSWORD.Length -lt 12) { throw 'Use at least 12 characters.' }
     if (-not $env:WISYNC_MODEL_API) { $env:WISYNC_MODEL_API = 'ollama' }
-    if (-not $env:WISYNC_MODEL) { $env:WISYNC_MODEL = 'qwen3:4b' }
-    if (-not $env:WISYNC_VISION_MODEL) { $env:WISYNC_VISION_MODEL = 'qwen3-vl:4b-instruct' }
+    if (-not $env:WISYNC_MODEL) { $env:WISYNC_MODEL = $defaultModel }
+    # Vision uses the same model by default, so questions and image review share one loaded model.
+    if (-not $env:WISYNC_VISION_MODEL) { $env:WISYNC_VISION_MODEL = $defaultModel }
     if (-not $env:WISYNC_FONT) { $env:WISYNC_FONT = Join-Path $env:WINDIR 'Fonts\malgun.ttf' }
     if ($Launch) {
         $env:WISYNC_ENABLE_VOICE = '0'
@@ -137,7 +140,7 @@ try {
             }
             if (-not $env:WISYNC_VISION_PORT -and $port -eq '11435' -and
                 $env:WISYNC_VISION_MODEL -notin @($tags.models.name)) {
-                Write-Warning "Image recognition model is missing. Pull $env:WISYNC_VISION_MODEL on Ollama at $ollamaUrl."
+                Write-Warning "Image recognition model is missing. Pull $env:WISYNC_VISION_MODEL on Ollama at $ollamaUrl (OLLAMA_HOST=127.0.0.1:$port, ollama pull $env:WISYNC_VISION_MODEL)."
             }
         } else {
             Write-Warning "Model not verified: WISYNC_MODEL_API is '$modelApi', so the Ollama check was skipped."
