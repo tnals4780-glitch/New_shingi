@@ -6,13 +6,13 @@ import secrets
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pymupdf as fitz
 from fastapi.testclient import TestClient
+from tests.integration.waiting import wait_for_course
 from PIL import Image
 
 from Back_end.app.documents.extract import InputError, demo_outline
@@ -281,11 +281,7 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/manuals/{did}/generate').status_code,422)
         self.approval(doc)
         key = self.client.post(f'/api/manuals/{did}/generate').json()['id']
-        for _ in range(140):
-            course = self.client.get(f'/api/courses/{key}').json()
-            if course['status'] != 'generating':
-                break
-            time.sleep(.25)
+        course = self.wait_for_course(key)
         self.assertEqual(course['status'], 'review', course)
         video = Path(self.directory.name)/'media'/key/'lesson.mp4'
         raw = subprocess.check_output(['ffprobe','-v','error','-show_entries','stream=codec_type',
@@ -372,12 +368,7 @@ class TrainingFlow(unittest.TestCase):
         self.assertEqual(self.client.get(f'/api/manuals/{manual}').status_code, 200)
 
     def wait_for_course(self, key):
-        for _ in range(160):
-            course = self.client.get(f'/api/courses/{key}').json()
-            if course['status'] != 'generating':
-                return course
-            time.sleep(.15)
-        self.fail('Content generation timed out')
+        return wait_for_course(self.client, key)
 
     def account(self, username, role):
         payload = {'username': username, 'password':self.member_password}

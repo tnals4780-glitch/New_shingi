@@ -78,17 +78,16 @@ class Account(unittest.TestCase):
 
 
 class Mail(Account):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, WISYNC_SMTP_HOST=''))
+        from Back_end.app.messaging import mail
+        self.enterContext(patch.object(self.admin.app.state.training.delivery, 'submit', mail.send))
+        self.enterContext(patch('Back_end.app.api.training.later', lambda training, fn, *args: fn(*args)))
+
     def outbox(self):
         path = os.path.join(self.directory.name, 'outbox.log')
         return open(path, encoding='utf-8').read() if os.path.exists(path) else ''
-
-    def wait_outbox(self, text):
-        import time
-        for _ in range(50):
-            if text in self.outbox():
-                return self.outbox()
-            time.sleep(.05)
-        self.fail('메일이 outbox.log에 남지 않았습니다')
 
     def test_forgot_and_reset_password_by_mail_link(self):
         old = 'oldpassword1234'
@@ -98,7 +97,8 @@ class Mail(Account):
         unknown = anonymous.post('/api/password/forgot', json={'email': 'nobody@example.com'})
         known = anonymous.post('/api/password/forgot', json={'email': 'park@example.com'})
         self.assertEqual(unknown.json(), known.json())
-        text = self.wait_outbox('park@example.com')
+        text = self.outbox()
+        self.assertIn('park@example.com', text)
         self.assertNotIn('nobody@example.com', text)
         token = text.split('?reset=')[1].split('#')[0]
         self.assertEqual(anonymous.get('/api/password/reset', params={'token': token}).json(), {'username': 'park'})
