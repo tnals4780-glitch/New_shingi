@@ -137,7 +137,14 @@ def require_course(training, key, user):
     course = training.repo.course(key)
     if not course or (course['owner'] not in ('', user[0]) if user[1] == 'admin' else course['status'] != 'published'):
         raise HTTPException(404, '이용할 수 있는 강좌를 찾을 수 없습니다.')
+    with training.repo.connect() as db:
+        training.restore_scenes(db, course, course['body'])
     return course
+
+
+def media_path(training, course):
+    with training.repo.connect() as db:
+        return training.video_path(db, course, course['body'])
 
 
 def public_manual(document, training):
@@ -647,15 +654,15 @@ def course_checks(key: str, user=Depends(admin), training=Depends(service)):
     ]
     if confirmed:
         checks.insert(2, {'id': 'confirmed', 'label': f'원문과 다른 값 {len(confirmed)}개를 사유 적고 확정함', 'ok': True, 'detail': ''})
-    path = training.files / body.get('video_asset', course['id']) / 'lesson.mp4'
+    path = media_path(training, course) if body.get('scenes') else None
     return {'confirmed': confirmed, 'held': left_out, 'passed': all(c['ok'] for c in checks), 'checks': checks,
-            'video_seconds': video_seconds(path), 'scenes': len(body.get('scenes', []))}
+            'video_seconds': video_seconds(path) if path else None, 'scenes': len(body.get('scenes', []))}
 
 
 @routes.get('/courses/{key}/video')
 def video(key: str, user=Depends(identity), training=Depends(service)):
     course = require_course(training, key, user)
-    path = training.files / course['body'].get('video_asset', course['id']) / 'lesson.mp4'
+    path = media_path(training, course)
     if course['status'] not in {'review', 'published', 'stale', 'generating'} or not path.is_file():
         raise HTTPException(404, '재생할 영상이 없습니다.')
     return FileResponse(path, media_type='video/mp4')
@@ -665,7 +672,7 @@ def video(key: str, user=Depends(identity), training=Depends(service)):
 def download_package(key: str, user=Depends(admin), training=Depends(service)):
     course = require_course(training, key, user)
     manual = require_manual(training, course['manual'], user)
-    video_path = training.files / course['body'].get('video_asset', course['id']) / 'lesson.mp4'
+    video_path = media_path(training, course)
     response = package(course, video_path, manual['revision_date'], review_log.as_csv(training.repo, manual['id']))
     # 처음 받은 날부터 7일 뒤 자동 삭제. 다시 받아도 날짜는 그대로.
     retention.mark_downloaded(training.repo, manual['id'])
