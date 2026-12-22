@@ -238,7 +238,7 @@ class Training:
                         if field in base['body']:
                             body[field] = base['body'][field]
             if 'scenes' in body:
-                asset = body['video_asset']
+                asset = body.setdefault('video_asset', options.base)
                 self.asset_folder(db, {'manual': manual['id'], 'revision': manual['revision']}, asset)
                 body['scene_file'] = scenes.save(self.files, asset, body.pop('scenes'))
             for kind in kinds:
@@ -331,7 +331,7 @@ class Training:
         if 'scene_file' not in body:
             return
         try:
-            asset = body['video_asset']
+            asset = body.get('video_asset', course['id'])
             self.asset_folder(db, course, asset)
             restored = scenes.load(self.files, asset, body.pop('scene_file'))
             if body.get('scenes', restored) != restored:
@@ -349,7 +349,7 @@ class Training:
 
     def video_path(self, db, course, body):
         try:
-            asset = body.get('video_asset')
+            asset = body.get('video_asset', course['id'])
             if not body.get('scenes'):
                 raise InputError('영상 장면이 없습니다.')
             return scenes.checked(self.asset_folder(db, course, asset) / 'lesson.mp4')

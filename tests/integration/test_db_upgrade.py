@@ -24,7 +24,7 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': ''})
@@ -56,7 +56,7 @@ class AppliedNumbering(unittest.TestCase):
             build(path, files, version)
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 11)
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': 'boss'})
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled, must_change FROM users WHERE username='boss'"),
                              {'directory_account_id': None, 'enabled': 1, 'must_change': 0})
@@ -84,7 +84,7 @@ class AppliedNumbering(unittest.TestCase):
                 with self.assertLogs(level='WARNING') as logs:
                     repo = Repository(path)
                 self.assertNotIn('example.com', str(logs.output))
-                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 10)
+                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 11)
                 self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
                 self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
                 self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
