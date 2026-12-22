@@ -94,7 +94,12 @@ def create_app():
 
     @app.exception_handler(InputError)
     async def invalid_input(request, exc):
-        return JSONResponse({'detail': str(exc)}, status_code=422)
+        body = {'detail': str(exc)}
+        # 게시 거절 등 원인을 구분해야 하는 오류는 code(원인)와 action(다음에 할 일)을 함께 보낸다.
+        for field in ('code', 'action'):
+            if getattr(exc, field, None):
+                body[field] = getattr(exc, field)
+        return JSONResponse(body, status_code=422)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):

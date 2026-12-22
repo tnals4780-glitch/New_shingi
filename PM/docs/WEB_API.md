@@ -28,7 +28,8 @@
 - `created`, `reviewed`, `generated`, `published`는 유닉스 시각(초)입니다. JS에서는 1000을 곱합니다.
 - 요청 JSON에 정해지지 않은 필드를 넣으면 422입니다.
 
-오류 형식은 모두 `{ "detail": "화면에 보여 줄 문장" }`입니다.
+오류 형식은 모두 `{ "detail": "화면에 보여 줄 문장" }`입니다. 원인을 구분해야 하는 422(게시 거절)에는
+`code`(원인)와 `action`(다음에 할 일)이 더 붙습니다. 예: `{ "detail": "...", "code": "content_outdated", "action": "regenerate" }`
 
 | 상태 코드 | 뜻 |
 | --- | --- |
@@ -186,6 +187,20 @@
 교육 담당자와 학습자에게는 정답(`correct`, `explanation`, `order`)과 `items`를 보내지 않습니다.
 
 **POST /api/courses/{id}/publish**: 영상·퀴즈·게임이 모두 `ready`여야 합니다. 같은 지침서의 이전 게시본은 자동으로 `stale`이 됩니다.
+게시 직전에 승인본을 원문과 다시 대조하고, 저장된 콘텐츠와 영상 파일을 승인본과 다시 맞춰 봅니다. 거절하면 422와 함께 아래 `code`·`action`을 보냅니다.
+
+| code | action | 원인 |
+| --- | --- | --- |
+| `course_state` | `reload` | 미리보기(`review`) 상태가 아님 (이미 게시됨 등) |
+| `approval_missing`, `approval_invalid` | `reapprove` | 현재 리비전의 승인 기록이 없거나 읽을 수 없음 |
+| `approval_changed` | `reapprove` | 승인 이후 작업 단계가 바뀜 |
+| `source_recheck_failed` | `reapprove` | 현재 검수 기준으로 원문을 다시 대조하니 확인 항목이 생김 (승인 뒤 규칙이 강화된 경우 포함). `detail`에 단계와 항목을 적음 |
+| `content_outdated` | `regenerate` | 이전 형식(`schema_version` 없음) 또는 예전 승인본으로 만든 자료 |
+| `content_incomplete` | `generate` | 영상·퀴즈·미니게임 중 빠진 것이 있음 |
+| `content_mismatch` | `regenerate` | 저장된 콘텐츠·학습 단계가 승인본과 다름 |
+| `video_missing` | `regenerate` | 영상 파일이 없거나, 이 강좌·같은 승인본의 강좌가 아닌 자료를 가리킴 |
+
+`reapprove`는 내용 확인을 다시 승인한 뒤 새로 생성, `regenerate`는 같은 승인본에서 다시 생성하라는 뜻입니다.
 
 ### 4-5. 채점
 
