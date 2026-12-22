@@ -64,7 +64,7 @@ def create_app():
                     logging.warning('이미 사용 중인 관리자 초기 이메일을 적용하지 않았습니다.')
                 else:
                     invalidate_resets(db, 'admin')
-                    db.execute("UPDATE users SET email=? WHERE username='admin'", (email,))
+                    db.execute("UPDATE users SET email=?, email_key=? WHERE username='admin'", (email, email))
         llm_name = os.getenv('WISYNC_MODEL', '').strip()
         client = OllamaClient if os.getenv('WISYNC_MODEL_API') == 'ollama' else LocalModel
         port = os.getenv('WISYNC_MODEL_PORT') or ('11435' if client is OllamaClient else '8080')

@@ -6,7 +6,7 @@ from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 
-from database.db.training import MIGRATIONS, Repository
+from database.db.training import MIGRATIONS, Repository, email_owners
 
 
 class SchemaUpgrade(unittest.TestCase):
@@ -24,7 +24,7 @@ class SchemaUpgrade(unittest.TestCase):
                            "VALUES ('student','c','quiz',1,1,'[]',1)")
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 9)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled FROM users WHERE username='student'"),
                              {'directory_account_id': None, 'enabled': 1})
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': ''})
@@ -56,7 +56,7 @@ class AppliedNumbering(unittest.TestCase):
             build(path, files, version)
             Repository(path)
             upgraded = Repository(path)
-            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 9)
+            self.assertEqual(upgraded.one('PRAGMA user_version')['user_version'], 10)
             self.assertEqual(upgraded.one("SELECT owner FROM manuals WHERE id='m'"), {'owner': 'boss'})
             self.assertEqual(upgraded.one("SELECT directory_account_id, enabled, must_change FROM users WHERE username='boss'"),
                              {'directory_account_id': None, 'enabled': 1, 'must_change': 0})
@@ -84,14 +84,14 @@ class AppliedNumbering(unittest.TestCase):
                 with self.assertLogs(level='WARNING') as logs:
                     repo = Repository(path)
                 self.assertNotIn('example.com', str(logs.output))
-                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 9)
+                self.assertEqual(repo.one('PRAGMA user_version')['user_version'], 10)
                 self.assertFalse(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
                 self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
                 self.assertEqual(repo.many('PRAGMA foreign_key_check'), [])
             self.assertEqual(len(repo.many('SELECT * FROM users')), 2)
             repo.execute("UPDATE users SET email='' WHERE username='second'")
             with self.assertRaises(sqlite3.IntegrityError):
-                Repository(path).execute("UPDATE users SET email='a@example.com' WHERE username='second'")
+                Repository(path).execute("UPDATE users SET email='a@example.com', email_key='a@example.com' WHERE username='second'")
 
 
 class MigrationSafety(unittest.TestCase):
@@ -153,8 +153,39 @@ class MigrationSafety(unittest.TestCase):
                 db.execute("CREATE UNIQUE INDEX users_unique_email ON users(lower(trim(email))) WHERE trim(email) <> ''")
                 db.execute("UPDATE users SET email=?", ('\tÄ@example.com\u3000',))
             repo = Repository(path)
-            self.assertTrue(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email_unicode'"))
+            self.assertTrue(repo.one("SELECT name FROM sqlite_master WHERE name='users_unique_email'"))
             self.assertTrue(repo.one("SELECT name FROM sqlite_master WHERE name='results_by_course'"))
             with self.assertRaises(sqlite3.IntegrityError):
-                repo.execute("INSERT INTO users(username,digest,role,email) VALUES('new','!','learner','ä@example.com')")
+                repo.execute("INSERT INTO users(username,digest,role,email,email_key) VALUES('new','!','learner','ä@example.com','ä@example.com')")
             self.assertEqual(repo.one('PRAGMA integrity_check')['integrity_check'], 'ok')
+
+    def test_unregistered_sqlite_writer_after_v9_function_index(self):
+        for legacy in ('users_unique_email', 'users_unique_email_unicode'):
+            with self.subTest(index=legacy), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'old.sqlite'
+                build(path, ['006_review_log.sql', '007_directory.sql', '008_directory_guard.sql'], 9)
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.create_function('wisync_email', 1, lambda s: s.strip().lower(), deterministic=True)
+                    db.execute("UPDATE users SET email=?", ('\tÄ@example.com\u3000',))
+                    if legacy.endswith('_unicode'):
+                        db.execute("CREATE UNIQUE INDEX users_unique_email ON users(lower(trim(email))) WHERE trim(email) <> ''")
+                    db.execute(f"CREATE UNIQUE INDEX {legacy} ON users(wisync_email(email)) WHERE wisync_email(email) <> ''")
+                repo = Repository(path)
+                self.assertEqual(repo.one('SELECT email_key FROM users')['email_key'], 'ä@example.com')
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute("INSERT INTO users(username,digest,role,email) VALUES('other','!','learner','NEW@example.com')")
+                    db.execute("UPDATE users SET email='new@example.com' WHERE username='boss'")
+                    self.assertEqual(db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
+                    self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+                with repo.connect() as db:
+                    self.assertEqual(len(email_owners(db, 'new@example.com')), 2)
+                    self.assertFalse(email_owners(db, 'ä@example.com'))
+                with self.assertLogs(level='WARNING'):
+                    Repository(path)
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute("UPDATE users SET email='' WHERE username='other'")
+                Repository(path)
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute('PRAGMA integrity_check').fetchone(), ('ok',))
+                    self.assertEqual(db.execute("SELECT email_key FROM users WHERE username='other'").fetchone(), (None,))
+                    self.assertTrue(db.execute("SELECT 1 FROM sqlite_master WHERE name='users_unique_email'").fetchone())

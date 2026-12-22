@@ -256,12 +256,13 @@ def mail_settings(payload: MailSettings, user=Depends(identity), training=Depend
     with training.repo.connect(write=True) as db:
         if any(row['username'] != user[0] for row in email_owners(db, payload.email)):
             raise InputError('다른 계정이 쓰는 이메일이에요.')
+        email = normalize_email(payload.email)
         previous = db.execute('SELECT email FROM users WHERE username=?', (user[0],)).fetchone()
-        if previous and previous['email'] != normalize_email(payload.email):
+        if previous and previous['email'] != email:
             invalidate_resets(db, user[0])
         try:
-            db.execute('UPDATE users SET email=?, mail_prefs=? WHERE username=?',
-                       (normalize_email(payload.email), ''.join('1' if on else '0' for on in payload.mail), user[0]))
+            db.execute('UPDATE users SET email=?, email_key=?, mail_prefs=? WHERE username=?',
+                       (email, email or None, ''.join('1' if on else '0' for on in payload.mail), user[0]))
         except sqlite3.IntegrityError as exc:
             if 'users_unique_email' in str(exc) or 'users.email' in str(exc):
                 raise InputError('다른 계정이 쓰는 이메일이에요.') from exc
@@ -368,8 +369,9 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
                 raise InputError('이미 사용 중인 아이디입니다.')
             if email_owners(db, payload.email):
                 raise InputError('다른 계정이 쓰는 이메일이에요.')
-            db.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
-                       (payload.username, digest, payload.role, normalize_email(payload.email)))
+            email = normalize_email(payload.email)
+            db.execute('INSERT INTO users (username, digest, role, email, email_key) VALUES (?,?,?,?,?)',
+                       (payload.username, digest, payload.role, email, email or None))
     except sqlite3.IntegrityError as exc:
         if 'users_unique_email' in str(exc) or 'users.email' in str(exc):
             raise InputError('다른 계정이 쓰는 이메일이에요.') from exc

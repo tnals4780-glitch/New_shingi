@@ -6,7 +6,7 @@
 | --- | --- |
 | `db/` | DB 연결, 트랜잭션, 조회·저장 (`training.py`) |
 | `db/directory/` | PostgreSQL 사원·부서·계정, 기업별 사원 CSV·JSON 반입 (CLI) |
-| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`009`) |
+| `migrations/sqlite/` | SQLite 교육 DB 변경 이력 (`001`~`010`) |
 | `migrations/postgresql/` | PostgreSQL 사원 디렉터리 변경 이력과 권한 SQL |
 | `requirements.txt` | PostgreSQL 연결(`psycopg`)과 비밀번호 해시(`argon2-cffi`) |
 
@@ -91,27 +91,22 @@ sync는 5분마다 예약하고 퇴사·비활성화·권한 변경 직후 즉�
 - 사원은 자가 탈퇴할 수 없습니다. 디렉터리 CLI로 계정을 비활성화하거나 퇴사 처리한 후 즉시 sync를 실행합니다. 같은 사람이 쓰던 별도 로컬 계정은 자동 차단되지 않으므로 별도로 점검합니다.
 - 동기화 작업은 겹치지 않게 예약합니다. PG 조회가 완료된 뒤 SQLite에 반영하므로 오래된 조회 결과가 나중에 적용되지 않도록 합니다. 전용 PG 계정에는 wisync 스키마 USAGE와 user_accounts(id, employee_id, status), employees(id, employee_number, employment_status), account_roles(account_id, role_code) 열의 SELECT만 필요합니다. PG 암호 해시는 조회하지 않습니다.
 
-### 009 이메일 중복 처리
+### 009 조회 인덱스와 010 이메일 키
 
-앱과 SQLite 함수 wisync_email은 같은 Python strip().lower()를 사용합니다. 탭·유니코드 공백을 양쪽에서 제거하고 유니코드 소문자로 변환하며 빈 주소는 제외합니다.
-Repository와 동기화 CLI가 함수를 등록합니다. 별도 Python 도구에서는 진단 SQL, 무결성 검사, 쓰기 전에 database.db.training의 register_email(db)를 호출하세요. 기본 sqlite3 콘솔에는 이 함수가 없습니다.
-초기 v9의 기존 고유 인덱스는 보존하며 새 규칙의 인덱스를 users_unique_email_unicode로 추가합니다. 백업과 같은 버전의 코드로만 복구하세요.
-중복 주소는 기존 재설정 링크도 무효화하며 같은 주소로 메일 알림 설정만 바꿀 다른 주소를 입력하거나 주소를 비우세요.
-기존 중복이 있으면 009 버전은 기록하고 고유 인덱스만 보류합니다. 로그에 주소를 노출하지 않고 중복 그룹 수를 남기며 해당 주소로 재설정 링크를 발급하지 않습니다.
-담당자가 로컬에서 아래 조회로 계정을 확인하고 개별 주소를 정정한 뒤 재기동하면 인덱스 생성을 다시 시도합니다.
+009는 results(course), publication_requests(manual), publication_requests(requester), password_resets(username)에 조회 인덱스를 추가합니다. 010은 개발판 v9의 이메일 표현식 인덱스를 제거하고 users.email_key를 추가합니다. 서버의 Repository로 이관하면 한 트랜잭션에서 기존 주소를 보존하고 Python strip().lower()로 키를 채웁니다. 빈 주소와 공백뿐인 주소의 키는 NULL입니다. 고유 인덱스 users_unique_email은 NULL이 아닌 키만 검사합니다. SQLite 사용자 정의 함수 등록은 필요 없습니다.
+
+교육 서버는 DB 하나당 한 프로세스로 기동합니다. 시작 시 중단 작업을 복구하므로 다른 서버가 같은 DB에서 실행 중이면 먼저 종료하세요. 이관 전에 서버와 동기화를 중지하고 데이터 폴더 전체를 백업합니다. 이전 코드로 되돌릴 때는 그 버전의 백업을 함께 복원합니다.
+
+외부 도구에서는 email_key를 직접 수정하지 말고 email만 입력합니다. 외부 INSERT에서는 키가 NULL로 시작하고, 주소만 바꾸면 트리거가 기존 키를 비웁니다. 앱은 키가 없는 주소도 직접 정규화해 검사합니다. 외부 쓰기 자체는 중복 주소를 허용하므로 변경 후 서버를 다시 시작해 키와 중복 검사를 갱신한 다음 아래 SQL로 확인하세요.
 
 ~~~sql
-SELECT dense_rank() OVER (ORDER BY wisync_email(email)) AS duplicate_group, username
-FROM users WHERE wisync_email(email) IN (
-  SELECT wisync_email(email) FROM users WHERE wisync_email(email) <> ''
-  GROUP BY wisync_email(email) HAVING count(*) > 1
+SELECT dense_rank() OVER (ORDER BY email_key) AS duplicate_group, username
+FROM users WHERE email_key IN (
+  SELECT email_key FROM users WHERE email_key IS NOT NULL
+  GROUP BY email_key HAVING count(*) > 1
 );
 ~~~
 
-교육 서버는 DB 하나당 한 프로세스로 기동합니다. 서버 시작 시 중단 작업을 복구하므로 다른 서버가 같은 DB에서 실행 중이면 먼저 종료합니다. Repository를 별도로 열 때는 복구가 실행되지 않습니다.
+중복이 있으면 버전 10은 기록하고 고유 인덱스만 보류합니다. 로그에는 중복 그룹 수만 남깁니다. 중복 주소는 기존 재설정 링크를 무효화하고 새 링크도 발급하지 않습니다. 메일 알림 설정을 바꾸려면 먼저 주소를 정정하거나 비우세요. 계정별 주소를 정정한 후 재기동하면 고유 인덱스를 다시 생성합니다.
 
-009는 중복 여부와 관계없이 results(course), publication_requests(manual), publication_requests(requester), password_resets(username)에 조회 인덱스를 추가합니다. 마지막 선택적 구간을 나누는 SQL 주석을 유지하세요.
-
-009는 이메일과 조회 인덱스에 할당했습니다. 010 이후에는 LATEST_VERSION도 올리고 고유 인덱스가 보류된 DB를 지원해야 합니다. users 재작성 시 선택적 인덱스의 재시도 절차도 유지하세요. 중복이 남으면 기동마다 전체 검사와 경고를 반복하므로 담당자가 조기에 정정합니다.
-
-기존 009 SQL 원본의 lower(trim(email)) 정의는 이관 로더가 실행 시 wisync_email(email)로 바꿉니다. 직접 SQL 파일을 실행하면 같은 정규화가 적용되지 않으므로 교육 서버의 Repository로 이관하세요.
+다음 이관은 011부터 작성하고 LATEST_VERSION을 올립니다. 고유 인덱스 보류 상태와 users 재작성 시 키 갱신 및 트리거 보존을 검증하세요.
