@@ -112,7 +112,7 @@ class DirectoryIntegration(Cluster):
             self.addCleanup(pg.rollback)
 
             def refresh():
-                with repo.connect(write=True) as db:
+                with repo.connect() as db:
                     self.assertEqual(sync(db, pg), 1)
 
             def login(name):
@@ -125,7 +125,11 @@ class DirectoryIntegration(Cluster):
             with repo.connect(write=True) as db:
                 initialize(db, '00777', password)
             refresh()
-            self.assertEqual(login('00777').json()['role'], 'admin')
+            self.assertEqual(login('00777').status_code, 409)
+            new = secrets.token_hex(20) + 'b2'
+            changed = client.post('/api/login', json={'username': '00777', 'password': password, 'new_password': new})
+            self.assertEqual(changed.json()['role'], 'admin')
+            password = new
             self.assertEqual(client.get('/api/manuals').status_code, 200)
             pg.execute("""DELETE FROM wisync.account_roles WHERE role_code='admin' AND account_id IN
                           (SELECT id FROM wisync.user_accounts WHERE login_id='login-00777')""")

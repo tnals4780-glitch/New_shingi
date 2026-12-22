@@ -305,8 +305,12 @@ def add_learner(payload: Account, user=Depends(admin), training=Depends(service)
     if len(payload.password) < 12:
         raise InputError('학습자 암호는 12자 이상이어야 합니다.')
     try:
-        training.repo.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
-                              (payload.username, password_digest(payload.password), payload.role, payload.email.lower()))
+        digest = password_digest(payload.password)
+        with training.repo.connect(write=True) as db:
+            if db.execute('SELECT 1 FROM users WHERE username=? COLLATE NOCASE', (payload.username,)).fetchone():
+                raise InputError('이미 사용 중인 아이디입니다.')
+            db.execute('INSERT INTO users (username, digest, role, email) VALUES (?,?,?,?)',
+                       (payload.username, digest, payload.role, payload.email.lower()))
     except sqlite3.IntegrityError as exc:
         raise InputError('이미 사용 중인 아이디입니다.') from exc
     return {'username': payload.username}
