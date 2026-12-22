@@ -1,0 +1,2 @@
+# PostgreSQL 마이그레이션은 적용 시 SHA-256으로 고정하므로 줄바꿈 변환을 하지 않습니다.
+database/migrations/postgresql/*.sql -text
