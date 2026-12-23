@@ -50,8 +50,8 @@ htmlcov/
 
 # 프론트엔드 의존성과 빌드 결과
 node_modules/
-Front_end/dist/
-Front_end/build/
+front/dist/
+front/build/
 coverage/
 
 # 로컬 로그와 운영체제 임시 파일

@@ -39,7 +39,7 @@ def illustration(path, text, seed, client):
 
 def speech(path, text):
     subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                    '-File', str(ROOT / 'scripts/speech_ko.ps1'), str(path)],
+                    '-File', str(ROOT / 'ai/scripts/speech_ko.ps1'), str(path)],
                    input=base64.b64encode(text.encode()) + b'\n', check=True, timeout=60,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
