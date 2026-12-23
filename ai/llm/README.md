@@ -6,17 +6,17 @@
 
 ## 사용 예시
 
-[팀원용 서버](../../scripts/README.md)를 시작하고 저장소 루트에서 프로젝트 가상환경을 사용합니다. 아래 예시는 가상 지침서의 작업 단계로 퀴즈를 생성합니다.
+[팀원용 서버](../scripts/README.md)를 시작하고 저장소 루트에서 프로젝트 가상환경을 사용합니다. 아래 예시는 가상 지침서의 작업 단계로 퀴즈를 생성합니다.
 
 ```python
 from pathlib import Path
 
-from Back_end.app.agents.quiz import generate
-from Back_end.app.documents.extract import demo_outline, extract
+from front.app.agents.quiz import generate
+from front.app.documents.extract import demo_outline, extract
 from ai.llm.local import OllamaClient
 
 client = OllamaClient()
-sample = Path("Searching/evaluations/sample-instruction.txt")
+sample = Path("data/research/evaluations/sample-instruction.txt")
 sections, _ = extract(sample.name, sample.read_bytes())
 steps = demo_outline(sections)
 result, ids, version = generate(steps, client)
@@ -36,12 +36,12 @@ print(result["quiz"])
 ## 테스트
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests/unit
+.\.venv\Scripts\python.exe -m unittest discover -s front/tests/unit
 ```
 
 실제 모델 테스트는 서버를 실행한 후 별도 터미널에서 진행합니다. 테스트 포트를 지정하지 않으면 건너뜁니다.
 
 ```powershell
 $env:WI_SYNC_TEST_PORT = "11435"
-.\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_ollama_client.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s front/tests/integration -p test_ollama_client.py -v
 ```

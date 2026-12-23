@@ -2,7 +2,7 @@
 
 AI를 연동해 만드는 작업이 들어가는 공용 폴더입니다. 모든 역할이 함께 사용합니다.
 
-처음 참여하는 팀원은 [Windows 설치 안내](../scripts/README.md)를 따라 [모델 저장소](models/README.md)를 준비하세요. 프로젝트 전용 Ollama 주소는 `http://127.0.0.1:11435`입니다.
+처음 참여하는 팀원은 [Windows 설치 안내](scripts/README.md)를 따라 [모델 저장소](models/README.md)를 준비하세요. 프로젝트 전용 Ollama 주소는 `http://127.0.0.1:11435`입니다.
 
 ## 모델
 
@@ -18,10 +18,10 @@ AI를 연동해 만드는 작업이 들어가는 공용 폴더입니다. 모든 
 
 | 이전 위치 | 현재 위치 |
 | --- | --- |
-| `ai` 아래의 `agents` | [Back_end/app/agents](../Back_end/app/agents/README.md) |
-| `ai` 아래의 `document` | `Back_end/app/documents/extract.py` |
-| `ai` 아래의 `evaluations` | [Searching/evaluations](../Searching/evaluations/README.md) |
-| `ai` 아래의 `tts`, `vision` | [Searching](../Searching/README.md) |
+| `ai` 아래의 `agents` | [front/app/agents](../front/app/agents/README.md) |
+| `ai` 아래의 `document` | `front/app/documents/extract.py` |
+| `ai` 아래의 `evaluations` | [data/research/evaluations](../data/research/evaluations/README.md) |
+| `ai` 아래의 `tts`, `vision` | [Searching](../data/research/README.md) |
 
 ## 검수 기준
 
