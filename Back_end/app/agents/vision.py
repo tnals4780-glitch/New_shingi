@@ -90,7 +90,7 @@ def source_labels(labels, source):
         label = " ".join(label.split())
         if (not label or len(label) > 100
                 or re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:EA|개|PCS?|N[·/]M)?", label, re.I)
-                or label.rstrip(".") in {"고정 및 체결 자재", "수량", "품명", "규격", "공정명"}):
+                or label.rstrip(".") in {"수량", "품명", "규격", "공정명"}):
             continue
         token = re.compile(r"(?<![\w])" + re.escape(label.casefold()) + r"(?![\w])")
         if token.search(compact):

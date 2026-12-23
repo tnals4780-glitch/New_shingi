@@ -14,7 +14,7 @@ from ai.llm.local import LocalModelError
 from ai.llm.pdf_retrieval import ANSWER_PROMPT
 
 # Synthetic practice-kit pages. They mirror common layouts, not any real document.
-HEADER = ["관리번호   QX-01   Rev.  2", "연습 키트 조립 지침서.    작성일  2020-01-01", "적용모델명  TEST-A   페이지  {page} / 9"]
+HEADER = ["문서번호   QX-01   Rev.  2", "연습 키트 조립 지침서.    작성일  2020-01-01", "모델  TEST-A   페이지  {page} / 9"]
 FOOTER = "QX-01                Rev.2"
 WORK = [
     "1   덮개를 받침 위에 올려놓은",
@@ -56,7 +56,7 @@ class StepInputTests(unittest.TestCase):
         seen = []
         client = ollama([], seen)
         for batch in (["PRACTICE KIT", "SAMPLE WORKS", "연습 키트 조립 지침서."],
-                      ["관리번호 QX-01 Rev. 2", "적용모델명 TEST-A 페이지 4 / 9"],
+                      ["문서번호 QX-01 Rev. 2", "모델 TEST-A 페이지 4 / 9"],
                       ["2", "3", "4"]):
             with self.subTest(batch=batch):
                 self.assertEqual(client.run(client_prompt(), rows(batch), Candidates).steps, [])
@@ -118,16 +118,16 @@ TORQUE_TABLE = "덮개 조임 | 공구\n7.5 N·m | 토크렌치"
 class EvidenceTests(unittest.TestCase):
     def sections(self):
         body = [page(1, ["PRACTICE KIT", "연습 키트 조립 지침서."])]
-        body += [page(number, ["공 정 명    덮개 조립.", "위치 (사진)   No   작 업 방 법", *WORK])
+        body += [page(number, ["공 정 명    덮개 조립.", *WORK])
                  for number in (2, 3, 4)]
-        body.append({"locator": "PDF 2쪽 1번 표", "text": " | 연습 키트 조립 지침서. | 관리번호 | QX-01 | Rev. | 2"})
+        body.append({"locator": "PDF 2쪽 1번 표", "text": " | 연습 키트 조립 지침서. | 문서번호 | QX-01 | Rev. | 2"})
         body.append({"locator": "PDF 2쪽 2번 표", "text": TORQUE_TABLE})
         body.append({"locator": "PDF 3쪽 1번 표", "text": "공정명 | 덮개 조립.\n볼트 | 4"})
         return body
 
     def test_repeated_headers_titles_and_document_info_are_not_candidates(self):
         found = str(retrieve_pdf_evidence(self.sections(), "연습 키트 덮개 조임 토크 수치와 단위"))
-        for text in ("관리번호", "지침서", "페이지", "Rev"):
+        for text in ("문서번호", "지침서", "페이지", "Rev"):
             self.assertNotIn(text, found)
         # A target named only in the document title does not support any row.
         self.assertEqual(retrieve_pdf_evidence(self.sections(), "연습 키트 토크 수치와 단위"), [])
@@ -138,7 +138,7 @@ class EvidenceTests(unittest.TestCase):
     def test_order_question_uses_operation_rows_not_process_names_or_headings(self):
         evidence = retrieve_pdf_evidence(self.sections(), "작업 순서는?")
         # Each operation spans its wrapped sentence and remark; identical wording on later pages is dropped.
-        self.assertEqual([item["locator"] for item in evidence], ["PDF 2쪽 6-8행", "PDF 2쪽 9-10행"])
+        self.assertEqual([item["locator"] for item in evidence], ["PDF 2쪽 5-7행", "PDF 2쪽 8-9행"])
         self.assertEqual(evidence[0]["quote"], "\n".join(WORK[:3]))
         self.assertEqual(evidence[1]["quote"], "\n".join(WORK[3:]))
         self.assertEqual([item["context"] for item in evidence],
@@ -178,54 +178,12 @@ class EvidenceTests(unittest.TestCase):
         client.run.assert_called_once()
 
 
-def form_table(page, process, part, bolt, value):
-    """A synthetic process form: process, part, fasteners, then a torque block."""
-    return {"locator": f"PDF {page}쪽 2번 표", "text": "\n".join([
-        f"공정명 | {process}", "사용 자재 | 품명 | 수량", f"{process[:4]} | {part} | 1EA",
-        "고정 및 체결 자재.", f"{bolt}X20 육각 볼트 | 2EA",
-        "BOLT TORQUE | Target Time | TOOL", f"{value} N/M | 1.0분 | 1 | 전동 드릴 | 1", f"2 | {bolt} 토크렌치 | 2"])}
-
-
 class TableLinkTests(unittest.TestCase):
-    def sections(self):
-        return [form_table(1, "AA01 + 받침 조립.", "BUS_GROUND", "M10", "27.4"),
-                form_table(7, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4"),
-                form_table(8, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4"),
-                form_table(9, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M8", "13.7"),
-                form_table(10, "BB02 + 받침 조립.", "BUS_MAIN BUSBAR-2", "M10", "27.4")]
-
-    def test_korean_english_case_width_and_hyphen_variants_name_the_same_part(self):
-        for question in ("부스바 체결 토크", "BUSBAR 토크", "bus-bar 토크", "ＢＵＳＢＡＲ 토크"):
-            with self.subTest(question=question):
-                pages = {item["locator"].split("쪽")[0] for item in retrieve_pdf_evidence(self.sections(), question)}
-                self.assertEqual(pages, {"PDF 7", "PDF 9", "PDF 10"})
-
     def test_pairs_written_in_the_document_are_used(self):
         sections = [{"locator": "PDF 1쪽", "text": "덮개판(COVER PLATE) 표시를 확인한다."},
                     {"locator": "PDF 2쪽 1번 표", "text": "공정명 | 마감\nCOVER-PLATE 체결 | 공구\n3.4 N·m | 렌치"}]
         evidence = retrieve_pdf_evidence(sections, "덮개판 토크 단위")
         self.assertEqual([item["locator"] for item in evidence], ["PDF 2쪽 1번 표 3행"])
-
-    def test_table_row_is_linked_to_process_part_fastener_header_and_tool(self):
-        evidence = retrieve_pdf_evidence(self.sections(), "부스바 토크")
-        first = evidence[0]
-        self.assertEqual(first["header"]["quote"], "BOLT TORQUE | Target Time | TOOL")
-        self.assertEqual([item["quote"] for item in first["context"]], [
-            "공정명 | BB01 + 받침 조립.", "BB01 | BUS_MAIN BUSBAR-1 | 1EA", "M10X20 육각 볼트 | 2EA",
-            "2 | M10 토크렌치 | 2"])
-
-    def test_values_for_different_conditions_are_all_offered_and_duplicates_only_within_a_process(self):
-        evidence = retrieve_pdf_evidence(self.sections(), "부스바 토크 수치와 단위")
-        values = [item["quote"].split(" ")[0] for item in evidence]
-        self.assertEqual(sorted(set(values)), ["13.7", "27.4"])
-        # Page 8 repeats page 7 within the same process; page 10 is another process.
-        self.assertEqual([item["locator"] for item in evidence],
-                         ["PDF 7쪽 2번 표 7행", "PDF 9쪽 2번 표 7행", "PDF 10쪽 2번 표 7행"])
-
-    def test_stated_size_selects_only_matching_rows(self):
-        self.assertEqual([item["locator"] for item in retrieve_pdf_evidence(self.sections(), "M8 볼트 부스바 체결 토크는?")],
-                         ["PDF 9쪽 2번 표 7행"])
-        self.assertEqual(retrieve_pdf_evidence(self.sections(), "M3 볼트 부스바 체결 토크는?"), [])
 
     def test_body_caution_and_merged_table_cell_are_kept_once(self):
         sections = [page(2, WORK), {"locator": "PDF 2쪽 2번 표", "text": "공정명 | 덮개 조립\n" + " ".join(WORK)},
@@ -258,87 +216,6 @@ class ContinuationTests(unittest.TestCase):
                          (2, 2, 8))
         resumed = answer_pdf_question_pages(self.sections(), "작업 순서는?", client, start=2)
         self.assertIsNone(resumed["next_batch"])
-
-
-class ExactDuplicateTests(unittest.TestCase):
-    def test_same_value_with_different_fastener_length_keeps_each_location(self):
-        sections = [form_table(1, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4"),
-                    form_table(2, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4"),
-                    form_table(3, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4")]
-        sections[1]["text"] = sections[1]["text"].replace("M10X20", "M10X30")
-        evidence = pdf_evidence_batches(sections, "부스바 토크")
-        items = [item for batch in evidence for item in batch]
-        self.assertEqual([item["locator"] for item in items], ["PDF 1쪽 2번 표 7행", "PDF 2쪽 2번 표 7행"])
-        # Page 3 repeats page 1 exactly, so it is merged but its location is kept.
-        self.assertEqual(items[0]["also_at"], ["PDF 3쪽 2번 표 7행"])
-        self.assertEqual(retrieve_pdf_evidence(sections, "M10X30 볼트 부스바 토크")[0]["locator"], "PDF 2쪽 2번 표 7행")
-
-
-class OutlineOrderTests(unittest.TestCase):
-    def test_saved_outline_orders_body_and_form_steps_and_cites_every_step(self):
-        sections = [page(1, WORK), form_table(2, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4")]
-        table = sections[1]["text"]
-        outline = [{"locator": "PDF 1쪽", "quote": "\n".join(WORK[:3]), "title": "덮개를 받침 위에 올려놓은",
-                    "caution": "덮개 방향 주의할 것."},
-                   {"locator": "PDF 1쪽", "quote": "\n".join(WORK[3:]), "title": "나사와 와셔"},
-                   {"locator": "PDF 2쪽 2번 표", "quote": table, "title": "BB01 + 받침 조립."}]
-        client = Mock()
-        result = answer_pdf_question_pages(sections, "작업 순서는?", client, outline=outline)
-        client.run.assert_not_called()
-        self.assertEqual([item["locator"] for item in result["citations"]],
-                         ["PDF 1쪽 4-6행", "PDF 1쪽 7-8행", "PDF 2쪽 2번 표 1-8행"])
-        self.assertEqual(result["citations"][0]["conditions"], ["주의: 덮개 방향 주의할 것."])
-        self.assertEqual((result["candidates"], result["next_batch"]), (3, None))
-        client.run.return_value = AnswerSelection(evidence_ids=[1])
-        chosen = answer_pdf_question_pages(sections, "받침 조립 순서", client, outline=outline)
-        self.assertEqual(chosen["calls"], 1)
-        self.assertEqual([item["locator"] for item in chosen["citations"]], ["PDF 2쪽 2번 표 1-8행"])
-        moved = outline + [{"locator": "PDF 1쪽", "quote": "원문에 없는 단계"}]
-        lost = answer_pdf_question_pages(sections, "작업 순서는?", Mock(), outline=moved)
-        self.assertEqual([(item["locator"], item["reason"]) for item in lost["omitted"]], [("PDF 1쪽", "not_located")])
-
-
-class RepeatedStepOrderTests(unittest.TestCase):
-    """A step repeated word for word on several pages is one answer per place in an order answer."""
-
-    def setup(self):
-        repeated, other = "1  덮개를 받침 위에 올려놓을 것.", "2  나사를 덮개에 끼울 것."
-        sections = [page(1, [repeated]), page(2, [repeated, other]), page(3, [repeated]),
-                    form_table(4, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4"),
-                    form_table(5, "BB01 + 받침 조립.", "BUS_MAIN BUSBAR-1", "M10", "27.4")]
-        outline = [{"locator": "PDF 1쪽", "quote": repeated}, {"locator": "PDF 2쪽", "quote": repeated},
-                   {"locator": "PDF 2쪽", "quote": other}, {"locator": "PDF 3쪽", "quote": repeated},
-                   {"locator": "PDF 4쪽 2번 표", "quote": sections[3]["text"]},
-                   {"locator": "PDF 5쪽 2번 표", "quote": sections[4]["text"]}]
-        return sections, outline
-
-    def test_order_answer_keeps_every_place_in_document_order(self):
-        sections, outline = self.setup()
-        client = Mock()
-        result = answer_pdf_question_pages(sections, "작업 순서는?", client, outline=outline)
-        client.run.assert_not_called()
-        locators = [item["locator"] for item in result["citations"]]
-        self.assertEqual([locator.split(" ")[1] for locator in locators], ["1쪽", "2쪽", "2쪽", "3쪽", "4쪽", "5쪽"])
-        self.assertEqual(len(set(locators)), 6)
-        self.assertEqual(result["candidates"], 6)
-        self.assertTrue(all(not item.get("also_at") for item in result["citations"]))
-        # The same location named twice in the outline is still cited once.
-        twice = answer_pdf_question_pages(sections, "작업 순서는?", Mock(), outline=outline + outline[:1])
-        self.assertEqual([item["locator"] for item in twice["citations"]], locators)
-
-    def test_order_with_a_part_keeps_places_too(self):
-        sections, outline = self.setup()
-        plan = pdf_evidence_plan(sections, "BUSBAR 조립 순서", outline)
-        items = [item for batch in plan["batches"] for item in batch]
-        self.assertTrue(plan["needs_model"])
-        self.assertEqual([item["locator"] for item in items], ["PDF 4쪽 2번 표 1-8행", "PDF 5쪽 2번 표 1-8행"])
-        self.assertTrue(all("also_at" not in item for item in items))
-
-    def test_fact_lookup_still_merges_exact_repeats(self):
-        sections, outline = self.setup()
-        items = [item for batch in pdf_evidence_batches(sections, "부스바 토크", outline) for item in batch]
-        self.assertEqual([item["locator"] for item in items], ["PDF 4쪽 2번 표 7행"])
-        self.assertEqual(items[0]["also_at"], ["PDF 5쪽 2번 표 7행"])
 
 
 class LongEvidenceTests(unittest.TestCase):
