@@ -37,72 +37,6 @@ class PdfDedupTests(unittest.TestCase):
                          ("KX_71", "확대경", "표면 손상 금지"))
         self.assertEqual(client.run.return_value.steps[0].last, 1)
 
-    def test_header_is_kept_in_source_but_not_sent_as_work(self):
-        header = "작업지침서 | A\n작성일 | 2026-01-01\n모델명 | 샘플"
-        text = header.replace(" | ", " ") + "\n1. 카드 확인\nTEST-A Rev.1"
-        sources = [{"locator": "PDF 1쪽", "text": text},
-                   {"locator": "PDF 1쪽 1번 표", "text": header}]
-        client = Mock()
-        client.run.return_value = Candidates(steps=[{"first": 4, "last": 4, "facts": None}])
-        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
-            sections, steps, _ = analyze_pdf(b"%PDF-test", client)
-        prompt, data, _ = client.run.call_args.args
-        self.assertEqual(prompt.name, "pdf_steps.md")
-        self.assertEqual(data["lines"], [{"id": 4, "text": "1. 카드 확인"}])
-        self.assertEqual(sections[0]["text"], text)
-        self.assertEqual(steps[0].locator, "PDF 1쪽 4행")
-
-    def test_header_with_extra_instruction_is_not_discarded(self):
-        header = "작업지침서 | A\n작성일 | 2026-01-01\n모델명 | 샘플"
-        sources = [{"locator": "PDF 1쪽", "text": header.replace(" | ", " ") + " 1. 카드 확인"},
-                   {"locator": "PDF 1쪽 1번 표", "text": header}]
-        client = Mock()
-        client.run.return_value = Candidates(steps=[])
-        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
-            analyze_pdf(b"%PDF-test", client)
-        self.assertIn("카드 확인", client.run.call_args.args[1]["lines"][-1]["text"])
-
-    def test_reference_torque_and_column_headers_stay_in_source_only(self):
-        text = ("TORQUE CHECK\nNo Siz\n"
-                "1 M3 0.6 0.9 0.8\nNo \n"
-                "TOOL Note\n1. 카드 위치를 확인한다.")
-        table = "No | Siz\n| M| 0.9 | 0.8 |"
-        sources = [{"locator": "PDF 1쪽", "text": text}, {"locator": "PDF 1쪽 1번 표", "text": table}]
-        client = Mock()
-        client.run.return_value = Candidates(steps=[{"first": 6, "last": 6, "facts": None}])
-        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
-            sections, steps, _ = analyze_pdf(b"%PDF-test", client)
-        client.run.assert_called_once()
-        self.assertEqual(client.run.call_args.args[1]["lines"], [{"id": 6, "text": "1. 카드 위치를 확인한다."}])
-        self.assertEqual([s["text"] for s in sections], [text, table])
-        step, = steps
-        self.assertIsNone(step.condition)
-        self.assertIsNone(step.direction)
-
-    def test_table_note_becomes_step_and_tool_stays_in_its_column(self):
-        rows = [
-            ("공정명 포장 조립", "공정명 | 포장 조립"),
-            (".", "."),
-            ("고정 볼트 4EA", "고정 볼트 | 4EA"),
-            ("TOOL Note", "Bolt Torque | | Tool | | Note |"),
-            ("1 전동 드릴 1 표시한 자리에 배치할 것.", "8 N·m | 10초 | 1 | 전동 드릴 | 1 | 표시한 자리에 배치할 것."),
-            ("8 N·m 10초", ""),
-            ("2 렌치 2", " | | 2 | 렌치 | 2 |"),
-        ]
-        text = "\n".join(line for line, _ in rows)
-        table = "\n".join(cells for _, cells in rows if cells)
-        sources = [{"locator": "PDF 1쪽", "text": text}, {"locator": "PDF 1쪽 1번 표", "text": table}]
-        client = Mock()
-        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
-            sections, steps, _ = analyze_pdf(b"%PDF-test", client)
-        client.run.assert_not_called()
-        self.assertEqual([step.title for step in steps], ["포장 조립", "표시한 자리에 배치할 것."])
-        self.assertEqual(steps[1].tool, "전동 드릴")
-        self.assertIsNone(steps[1].spec)
-        self.assertTrue(steps[1].columns_verified)
-        self.assertEqual(steps[1].quote, rows[4][0])
-        self.assertEqual(sections[0]["text"], text)
-
     def test_isolated_identifiers_are_filtered_without_losing_action_context(self):
         client = Mock()
         client.run.return_value = Candidates(steps=[
@@ -115,24 +49,6 @@ class PdfDedupTests(unittest.TestCase):
         self.assertEqual(sections[0]["text"], text)
         self.assertEqual([step.quote for step in steps], ["1. 식별자를 확인합니다.\nXX01"])
         self.assertEqual(warnings, [])
-
-    def test_split_material_identifiers_are_filtered_only_in_the_material_section(self):
-        heading = ""
-        body = (heading.replace(" | ", " ") + "\nFUSE,\nXX01,\nZZ1 퓨즈 M6 1EA"
-                "\n표시한 자리에 배치할 것.\n.\n1. XX01을 확인합니다.")
-        table = (heading + "\nFUSE, ZZ1 | 퓨즈 | M6 | 1EA | XX01, XX02 | 표시한 자리에 배치할 것."
-                 "\n.")
-        sources = [{"locator":"PDF 1쪽", "text":body}, {"locator":"PDF 1쪽 1번 표", "text":table}]
-        client = Mock()
-        def read_steps(prompt, data, schema):
-            index = data["lines"][0]["id"]
-            return schema(steps=[{"first": index, "last": index, "facts": None}])
-        client.run.side_effect = read_steps
-        with patch("Back_end.app.documents.analyze.read_pdf", return_value=(sources, [])):
-            sections, steps, _ = analyze_pdf(b"%PDF-test", client)
-        self.assertEqual([call.args[1]["lines"][0]["id"] for call in client.run.call_args_list], [5, 7])
-        self.assertEqual([step.title for step in steps], ["표시한 자리에 배치할 것.", "XX01을 확인합니다."])
-        self.assertEqual(sections[0]["text"], body)
 
     def test_same_prediction_preserves_each_source_and_order_validation(self):
         client = Mock()

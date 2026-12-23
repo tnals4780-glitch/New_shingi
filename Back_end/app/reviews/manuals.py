@@ -3,7 +3,6 @@ import time
 from collections import Counter
 
 from Back_end.app.agents.review import MANUAL_REVIEW_PREFIX
-from Back_end.app.documents.analyze import form_steps
 from Back_end.app.documents.extract import InputError
 from Back_end.app.documents.analysis_files import approved_analysis_path, approved_payload, save_analysis
 from Back_end.app.reviews import log
@@ -59,7 +58,6 @@ def ground(steps, sections, assets):
     sources = {part['locator']: normalize(part['text']) for part in sections}
     names = {asset['name'] for asset in assets}
     by_step = {}
-    form_torques = None
     mismatches = []
     for number, step in enumerate(steps, 1):
         quote = normalize(step.quote)
@@ -93,13 +91,6 @@ def ground(steps, sections, assets):
                 used[value] = reasons[value]
         stated = {match.strip() for match in re.findall(MEASURE, text)}
         supported = {match.strip() for match in re.findall(MEASURE, compared)}
-        if any(value.endswith('N·m') and value not in supported for value in stated):
-            if form_torques is None:
-                form_torques = {form.locator: (normalize(form.quote), f'{form.torque} {form.unit}')
-                                for form in form_steps(sections).values() if form.unit == 'N·m'}
-            original, reading = form_torques.get(step.locator, ('', ''))
-            if quote == original:
-                supported.add(reading)
         for value in sorted(stated - supported):
             differs(value, f'{step.title}: 원문 근거에 없는 수치 또는 단위가 있습니다.')
         if reasons:

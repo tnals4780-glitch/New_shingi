@@ -119,7 +119,6 @@ class PublicationChecks(unittest.TestCase):
         cases = [('토크 12, 토크 20 N·m', True),          # 앞 값의 단위 없음
                  ('Torque: 12.5 Nm, Torque: 20', True),   # 뒤 값의 단위 없음
                  ('토크 12~14 N·m, 토크 20 N·m', False),
-                 ('토크: N/M', False),              # 기존 단위 표기 정규화 유지
                  ('토크 1차 25 N·m, 2차 40 N·m', False),   # 다단계 체결 표기
                  ('토크 2단계 체결: 25 N·m', False),
                  ('토크: 8.5 N·m로 조인다', False)]       # 단위 뒤 한글 조사

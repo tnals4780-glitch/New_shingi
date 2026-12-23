@@ -331,8 +331,7 @@ def _query_terms(question):
 # General manufacturing terms written in Korean or English. The same table applies to every document;
 # pairs written in a document, such as Korean(English), are added per request.
 TERM_ALIASES = {
-    "볼트": "bolt", "너트": "nut", "와셔": "washer", 
-    "스위치": "switch", "라벨": "label",
+    "볼트": "bolt", "너트": "nut", "와셔": "washer", "스위치": "switch", "라벨": "label",
     "브라켓": "bracket", "브래킷": "bracket", "케이블": "cable", "단자": "terminal", "커버": "cover",
     "렌치": "wrench", "드릴": "drill", "드라이버": "driver", "마운트": "mount",
 }

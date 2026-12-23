@@ -24,12 +24,6 @@ def dashboard_step(item):
     fields = {key: getattr(item, key) or '' for key in
               ('part', 'tool', 'spec', 'condition', 'direction', 'caution')}
     detail = item.detail
-    if item.form:
-        form = item.form
-        torque_text = f'{item.torque} {item.unit}' if item.unit == 'N·m' else form.torque_text
-        detail = '\n'.join([detail, f'수량 {form.quantity}', f'토크 {torque_text}', f'작업 시간 {form.time_text}',
-                            '공구 ' + ', '.join(form.tools),
-                            *(f'{entry.name} {entry.quantity}' for entry in form.fasteners)])
     return Step(title=item.title, detail=detail, locator=locator, quote=item.quote,
                 ordered=item.ordered, issues=item.issues, **fields)
 
@@ -85,8 +79,6 @@ def convert(repo, files, model, key, *, vision=None):
                 if not outline:
                     raise InputError('작업 단계를 찾지 못했습니다. 원문을 확인하고 직접 입력해 주세요.')
                 steps = ground([dashboard_step(item) for item in outline], sections, assets)
-                verified_forms = {index for index, step in enumerate(outline)
-                                  if step.form is not None or step.columns_verified}
             else:
                 parsed = model.run(ROOT / 'ai/prompts/normalize.md', {'sources': sections}, Outline) if model else Outline(steps=demo_outline(sections))
                 if model:

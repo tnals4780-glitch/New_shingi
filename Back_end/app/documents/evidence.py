@@ -13,8 +13,6 @@ _RANGE = re.compile(
     r"\s*[(（]?\s*(?:[±~～∼–—−]|[+-]\s*(?:/\s*-|\d)|(?:to|or|또는|/|,)\s*\d|이상|이하|미만|초과)",
     re.I,
 )
-_TORQUE_NOTE = re.compile(r"토크|torque|\d\s*(?:N\s*[/·.*-]?\s*m|kgf)", re.I)
-_FORM_SLASH_UNIT = re.compile(r"N[ \t]*/[ \t]*M", re.I)
 _QUANTITY_ONLY = re.compile(
     r"(?:수량\s*[:：]?\s*|qty\.?\s*[:：]?\s*)?"
     r"\d+(?:[.,]\d+)?(?:\s*[-~～–]\s*\d+(?:[.,]\d+)?)?"
@@ -94,17 +92,3 @@ def extract_torque(quote: str, issues: list[str]) -> tuple[str | None, str | Non
     if not unit:
         issues.append("토크 단위를 확인할 수 없습니다. 표 머리글과 각주를 확인하세요.")
     return match[1], unit[1] if unit else None
-
-
-def form_torque(text: str, notes: list[str], issues: list[str]) -> tuple[str | None, str | None]:
-    """Keep the cell verbatim in the form. Only expose a single reading here."""
-    value = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([^\d]*)", text)
-    if not value or _RANGE.search(value[2]) or any(_TORQUE_NOTE.search(note) for note in notes):
-        issues.append("토크 칸과 비고에서 적용할 값과 단위를 확인하세요.")
-        return None, None
-    if _FORM_SLASH_UNIT.fullmatch(value[2].strip()):
-        return value[1], "N·m"
-    unit = _UNIT.fullmatch(value[2])
-    if not unit:
-        issues.append("토크 단위를 확인할 수 없습니다. 표의 원문 표기를 확인하세요.")
-    return value[1], unit[1] if unit else None
