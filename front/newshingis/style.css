@@ -1,0 +1,492 @@
+/* OfficeQuest 한국어 교육관리 웹 반응형 스타일 (요소 선택자 전용, 클래스/ID 없음, 외부 리소스 없음) */
+
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-muted: #eef2f6;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #526071;
+  --border: #cbd5e1;
+  --border-subtle: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-active: #1e3a8a;
+  --primary-soft: #eff6ff;
+  --focus-ring: rgba(29, 78, 216, 0.24);
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.06);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --max-width: 1080px;
+  --font-sans: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "D2Coding", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 상단 헤더 및 내비게이션 */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.9rem;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+nav a:hover {
+  background-color: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+nav a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+nav button {
+  width: auto;
+  align-self: auto;
+  min-height: 40px;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+}
+
+/* 본문 컨테이너 및 구역 */
+main {
+  width: 100%;
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 1rem 1rem 2.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  padding: 1.15rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 1rem;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+article:hover {
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 제목 및 텍스트 */
+h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.3rem, 1.05rem + 1vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.1rem, 1rem + 0.4vw, 1.3rem);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.96875rem;
+  line-height: 1.65;
+}
+
+small {
+  color: var(--text-muted);
+  font-size: 0.84375rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+pre {
+  margin: 0;
+  max-width: 100%;
+  padding: 0.875rem 1rem;
+  background-color: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.84375rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+
+/* 폼 요소 */
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  width: 100%;
+  min-width: 0;
+}
+
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.95rem 1rem 1rem;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+fieldset legend {
+  padding: 0 0.4rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+label:has(input[type="radio"]),
+label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+form > label + input:not([type="checkbox"]):not([type="radio"]),
+form > label + textarea,
+form > label + select,
+fieldset > label + input:not([type="checkbox"]):not([type="radio"]),
+fieldset > label + textarea,
+fieldset > label + select {
+  margin-top: -0.45rem;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.6rem 0.85rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.96875rem;
+  line-height: 1.5;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+input:hover:not(:disabled),
+textarea:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+input:disabled,
+textarea:disabled,
+select:disabled {
+  background-color: var(--surface-muted);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0.15rem 0 0;
+  padding: 0;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+input[type="file"] {
+  padding: 0.5rem 0.65rem;
+  background-color: var(--surface-subtle);
+  cursor: pointer;
+}
+
+input[type="range"] {
+  min-height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--primary);
+}
+
+textarea {
+  min-height: 116px;
+  resize: vertical;
+}
+
+select {
+  cursor: pointer;
+}
+
+/* 버튼 */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 1.15rem;
+  background-color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-sm);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease;
+}
+
+button:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+button:active:not(:disabled) {
+  background-color: var(--primary-active);
+  transform: translateY(1px);
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+button:disabled {
+  background-color: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+button[type="reset"] {
+  background-color: var(--surface);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+button[type="reset"]:hover:not(:disabled) {
+  background-color: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* 태블릿 이상 반응형 레이아웃 */
+@media (min-width: 640px) {
+  header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.5rem;
+  }
+
+  main {
+    padding: 1.5rem 1.5rem 3.5rem;
+    gap: 1.25rem;
+  }
+
+  section {
+    padding: 1.5rem;
+    box-shadow: var(--shadow-md);
+  }
+
+  article {
+    padding: 1.25rem;
+  }
+
+  fieldset {
+    padding: 1.1rem 1.25rem 1.2rem;
+  }
+
+  button {
+    width: auto;
+    align-self: flex-start;
+  }
+}
+
+/* 데스크톱 넓은 화면 여백 조정 */
+@media (min-width: 1024px) {
+  header {
+    padding: 1.1rem max(2rem, calc((100% - var(--max-width)) / 2));
+  }
+
+  main {
+    padding: 2rem 1.5rem 4rem;
+    gap: 1.5rem;
+  }
+
+  section {
+    padding: 1.75rem;
+  }
+}
+
+/* 모션 최소화 설정 존중 */
+@media (prefers-reduced-motion: reduce) {
+  nav a,
+  article,
+  input,
+  textarea,
+  select,
+  button {
+    transition: none;
+  }
+}
+
+#office canvas {display:block;width:100%;max-width:960px;margin:auto;border-radius:14px}
+#office .pad {display:flex;gap:6px;justify-content:center;margin:12px auto}
+#office .pad button {touch-action:none;user-select:none;padding:10px 8px;min-width:0;flex:1;max-width:200px;font-size:14px}
+#office nav {display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+#office a,main a {color:var(--primary);font-weight:700}
+#office #messages {max-height:240px;overflow:auto}
+#office #messages p {padding:8px;background:var(--surface-subtle)}
+
+#office .pad #action {flex:1.4;white-space:nowrap}
+#office .pad button {white-space:nowrap;padding-inline:4px;align-self:stretch;width:auto}
+
+details {margin:16px 0;padding:14px;border:1px solid var(--border);border-radius:14px;background:white}
+summary {cursor:pointer;font-weight:700;color:var(--primary)}
+.panels {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:18px 0}
+.panels figure {margin:0;padding:8px;background:#f2f6fc;border-radius:12px;overflow-wrap:anywhere}
+.panels figcaption {font-weight:bold;margin:10px 0}
+.studio canvas,.studio video {width:100%;max-width:800px;height:auto;border-radius:8px}
+.studio button,#map button {margin:4px;white-space:normal;overflow-wrap:anywhere}
+#map ul {list-style:none;padding:0}
+#map li {border-left:3px solid #bdd3ff;padding-left:10px}
+[hidden] {display:none!important}
+
+#map ul ul {margin:0 0 0 16px} #map button {width:auto} #office .pad button {min-width:74px} #office .pad #action {min-width:100px}
+#board,#training,.studio,.roleplay {scroll-margin-top:90px}
+.drills canvas {display:block;width:100%;max-width:800px;height:auto;cursor:crosshair}
+.drills article {overflow-wrap:anywhere}
+.growth progress {display:block;width:100%;max-width:100%;height:14px;border:1px solid var(--border);border-radius:999px;background:var(--surface-muted);accent-color:var(--primary);overflow:hidden}
+.growth progress::-webkit-progress-bar {background:var(--surface-muted);border-radius:999px}
+.growth progress::-webkit-progress-value {background:var(--primary);border-radius:999px}
+.growth progress::-moz-progress-bar {background:var(--primary);border-radius:999px}
+.growth details {margin:0}
+.badges {list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:0.65rem}
+.badges li {display:flex;flex-direction:column;gap:0.2rem;min-width:0;padding:0.75rem;border:1px solid var(--border-subtle);border-radius:var(--radius-sm);background:var(--surface-subtle);color:var(--text-muted);overflow-wrap:anywhere}
+.badges li[data-earned="1"] {border-color:var(--primary);background:var(--primary-soft);color:var(--text)}
+.badges li span {font-size:0.8125rem;font-weight:700}
+.badges li[data-earned="1"] span {color:var(--primary)}
+#board p {white-space:pre-line}
+.scene-edit {padding:8px;border:1px solid var(--border-subtle);border-radius:10px}
+.scene-edit select,.studio input[type=file] {max-width:100%}
