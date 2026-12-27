@@ -136,7 +136,7 @@ try {
             }
             if ($null -eq $tags) { throw "Ollama did not start at $ollamaUrl. Run ai\scripts\start.ps1 to see the error, then retry." }
             if ($env:WISYNC_MODEL -notin @($tags.models.name)) {
-                throw "Model $env:WISYNC_MODEL is missing at $ollamaUrl. Start Ollama with the model installed, then retry."
+                throw "Model $env:WISYNC_MODEL is missing at $ollamaUrl. Start Ollama with the model installed, then retry.`nTo install it, run in PowerShell: `$env:OLLAMA_HOST='127.0.0.1:$port'; ollama pull $env:WISYNC_MODEL"
             }
             if (-not $env:WISYNC_VISION_PORT -and $port -eq '11435' -and
                 $env:WISYNC_VISION_MODEL -notin @($tags.models.name)) {

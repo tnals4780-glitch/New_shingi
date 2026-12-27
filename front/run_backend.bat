@@ -1,6 +1,6 @@
 @echo off
 rem WI-Sync 웹 화면 + API 서버 실행 - Windows cmd용
-rem   run_backend.bat        : 로컬 AI(Ollama 11435, qwen3:4b) 연결. 먼저 ai\scripts\start.ps1로 Ollama를 켜 두세요.
+rem   run_backend.bat        : 로컬 AI(Ollama 11435, qwen3.5:9b) 연결. 먼저 ai\scripts\start.ps1로 Ollama를 켜 두세요.
 rem   run_backend.bat demo   : AI 없이 예시 모드로 실행
 rem 처음 실행하면 저장소 루트에 .venv를 만들고 front\requirements.txt를 설치합니다.
 setlocal
@@ -26,10 +26,12 @@ if errorlevel 1 (
 
 if /i "%~1"=="demo" (
     set "WISYNC_MODEL="
+    set "WISYNC_VISION_MODEL="
     set "WISYNC_MODEL_API="
 ) else (
     if not defined WISYNC_MODEL_API set "WISYNC_MODEL_API=ollama"
-    if not defined WISYNC_MODEL set "WISYNC_MODEL=qwen3:4b"
+    if not defined WISYNC_MODEL set "WISYNC_MODEL=qwen3.5:9b"
+    if not defined WISYNC_VISION_MODEL set "WISYNC_VISION_MODEL=qwen3.5:9b"
 )
 if not defined WISYNC_FONT set "WISYNC_FONT=%WINDIR%\Fonts\malgun.ttf"
 if not defined WISYNC_ORIGIN set "WISYNC_ORIGIN=http://127.0.0.1:8765"

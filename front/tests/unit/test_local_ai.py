@@ -1,10 +1,28 @@
+import re
 import unittest
 from unittest.mock import Mock, patch
 
+from ai.llm.local import DEFAULT_MODEL
 from ai.scripts import local_ai as ai
 
 
 class LocalSetupTests(unittest.TestCase):
+    def test_setup_and_launchers_use_the_default_model(self):
+        def read(name):
+            return (ai.ROOT / "front" / name).read_text(encoding="utf-8")
+
+        found = {"local_ai.py": [ai.MODEL]}
+        found["start_dashboard.ps1"] = re.findall(
+            r"(?m)^\$defaultModel = '([^']+)'", read("scripts/start_dashboard.ps1"))
+        for name in ("WISYNC_MODEL", "WISYNC_VISION_MODEL"):
+            found[f"run_backend.bat {name}"] = re.findall(
+                rf'if not defined {name} set "{name}=([^"]+)"', read("run_backend.bat"))
+        for place, models in found.items():
+            with self.subTest(place):
+                self.assertEqual(models, [DEFAULT_MODEL])
+        family, tag = DEFAULT_MODEL.split(":")
+        self.assertEqual(ai.MANIFEST.parts[-2:], (family, tag))
+
     @patch.object(ai.subprocess, "run")
     def test_known_models_are_reused(self, run):
         for digest in (ai.DIGEST, ai.CACHE_MANIFEST):

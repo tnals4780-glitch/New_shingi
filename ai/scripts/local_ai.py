@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / "ai" / "models" / "ollama"
 HOST = "127.0.0.1"
 PORT = 11435
-MODEL = "qwen3:4b"
-DIGEST = "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7"
+MODEL = "qwen3.5:9b"
+DIGEST = "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"
 # Only import the exact local manifest verified on the development machine.
-CACHE_MANIFEST = "31d9857b5705086d352d4d6db04e86c5d0f6a2b5d59a4dc7ce5cdb271ccf9141"
-MANIFEST = Path("manifests/registry.ollama.ai/library/qwen3/4b")
+CACHE_MANIFEST = "85879493124988ce76ff36a6ac583504cc8d893727db6a0c4f9992a079e6ca49"
+MANIFEST = Path("manifests/registry.ollama.ai/library/qwen3.5/9b")
 
 
 def sha256(path):
@@ -40,7 +40,7 @@ def import_cache(source, target):
              for part in [data["config"], *data["layers"]]]
     if not all((source / name).is_file() for name in files):
         return
-    print("Copying local Qwen3 cache and checking SHA-256...", flush=True)
+    print(f"Copying local {MODEL} cache and checking SHA-256...", flush=True)
     (target / "blobs").mkdir(parents=True, exist_ok=True)
     for name in files:
         dest = target / name
@@ -74,7 +74,7 @@ def ensure_model(client, command, env, allow_pull):
     if digest is None and allow_pull:
         if (STORE / MANIFEST).exists():
             raise ValueError("Existing model unreadable. Check access and ai/models/ollama/server.log.")
-        print(f"Downloading {MODEL} (~2.5 GB)...", flush=True)
+        print(f"Downloading {MODEL} (~6.5 GB)...", flush=True)
         subprocess.run([command, "pull", MODEL], env=env, check=True)
         digest = model_digest(client)
     if digest is None:

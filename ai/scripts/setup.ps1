@@ -65,4 +65,4 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 Write-Host '[4/4] Local model and inference'
 & $python (Join-Path $PSScriptRoot 'local_ai.py') setup
 if ($LASTEXITCODE -ne 0) { throw 'AI setup failed. See ai/scripts/README.md.' }
-Write-Host 'Setup OK. Run .\scripts\start.ps1 to serve the model.'
+Write-Host 'Setup OK. Run .\ai\scripts\start.ps1 to serve the model.'
