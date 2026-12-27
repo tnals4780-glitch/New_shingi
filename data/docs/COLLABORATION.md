@@ -8,7 +8,7 @@ WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, �
 
 ## 팀원용 로컬 AI 빠른 시작 · Windows
 
-저장소를 내려받은 뒤 `New_shingi` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3 4B 모델에 약 2.5GB의 공간이 필요합니다.
+저장소를 내려받은 뒤 `New_shingi` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3.5 9B 모델에 약 6.5GB의 공간이 필요합니다.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1

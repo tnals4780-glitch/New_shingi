@@ -67,7 +67,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 ~~~
 
-**터미널 2**에서 설치된 모델 `qwen3:4b`를 확인하고 SQL 연결 없이 FastAPI를 실행합니다.
+**터미널 2**에서 설치된 모델 `qwen3.5:9b`를 확인하고 SQL 연결 없이 FastAPI를 실행합니다.
 
 ~~~powershell
 (Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.name

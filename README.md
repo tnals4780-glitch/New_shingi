@@ -23,7 +23,7 @@ Python 3.11~3.14가 필요합니다. 아래 명령은 저장소 루트의 PowerS
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\setup.ps1
 ```
 
-루트에 `.venv`를 만들고 `front/requirements.txt`를 설치합니다. Ollama와 Qwen3 4B 모델(약 2.5GB)을 받고 `.env.example`을 `.env`로 복사합니다. `Setup OK`가 나오면 끝입니다. 자세한 내용과 오류 해결은 [ai/scripts/README.md](ai/scripts/README.md)에 있습니다.
+루트에 `.venv`를 만들고 `front/requirements.txt`를 설치합니다. Ollama와 Qwen3.5 9B 모델(약 6.5GB)을 받고 `.env.example`을 `.env`로 복사합니다. `Setup OK`가 나오면 끝입니다. 자세한 내용과 오류 해결은 [ai/scripts/README.md](ai/scripts/README.md)에 있습니다.
 
 ## 실행
 

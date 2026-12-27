@@ -10,7 +10,7 @@
 
 재사용할 때 실행 중인 서버의 이미지 인식(Vision) 설정은 확인할 수 없습니다.
 
-각 팀원 PC에서 Qwen3 4B를 실행합니다. 다른 팀원의 PC나 API 키는 필요하지 않습니다. 첫 설치는 인터넷과 모델 저장 공간 약 2.5GB 외에 Python, Ollama, 가상환경을 설치할 여유 공간이 필요합니다.
+각 팀원 PC에서 Qwen3.5 9B를 실행합니다. 다른 팀원의 PC나 API 키는 필요하지 않습니다. 첫 설치는 인터넷과 모델 저장 공간 약 6.5GB 외에 Python, Ollama, 가상환경을 설치할 여유 공간이 필요합니다.
 
 ## 처음 한 번
 
@@ -39,7 +39,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 (Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.name
 ```
 
-기대 출력은 `qwen3:4b`입니다. 프로젝트용 Ollama 주소는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다.
+기대 출력은 `qwen3.5:9b`입니다. 프로젝트용 Ollama 주소는 `http://127.0.0.1:11435/api/chat`입니다. 일반 Ollama 앱과 CLI는 기본적으로 별도 서버인 11434를 사용합니다.
 
 SQL 없이 [FastAPI 연결 및 콘텐츠 생성](../../front/README.md)을 시험하려면 Ollama를 켜 둔 채 다른 터미널에서 다음 명령을 실행하고 [Swagger UI](http://127.0.0.1:8000/docs)를 엽니다.
 
@@ -80,6 +80,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup_video.ps
 | 11435 포트 사용 중 | 이미 실행한 프로젝트 서버를 Ctrl+C로 종료한 뒤 재시도합니다. 다른 프로그램은 임의로 종료하지 마세요. |
 | 8765 포트 사용 중 | 이전에 연 WI-Sync 실행 창에서 Ctrl+C로 서버를 종료한 뒤 배치를 다시 실행합니다. 다른 프로그램이 사용 중이면 해당 프로그램의 담당자에게 확인하세요. |
 | 모델 다운로드 중단 | 네트워크와 여유 공간을 확인하고 설치 명령을 다시 실행합니다. 패키지 설치가 끝났다면 아래 모델 준비 명령만 실행할 수도 있습니다. |
+| 예전에 `qwen3:4b`로 설치해 `Model qwen3.5:9b is missing`이 표시됨 | PowerShell에서 `$env:OLLAMA_HOST='127.0.0.1:11435'; ollama pull qwen3.5:9b`를 실행한 뒤 `front\start.bat`을 다시 엽니다. PC를 다시 켠 뒤처럼 11435에 Ollama가 없으면 저장소 루트에서 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\download_models.ps1`을 실행합니다. 기존 4B 모델은 지워지지 않습니다. |
 | 모델 식별값 불일치 | 출력값과 팀 기준을 비교합니다. 모델 태그가 바뀌었다면 팀이 검증한 뒤 기준값을 갱신합니다. |
 | 서버 시작 또는 추론 실패 | `ai/models/ollama/server.log`를 로컬에서 확인합니다. 로그와 기업 자료를 공개 저장소에 올리지 마세요. |
 
