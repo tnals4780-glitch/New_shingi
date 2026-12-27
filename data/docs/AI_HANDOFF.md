@@ -51,7 +51,7 @@ git status -sb
 git log -1 --oneline
 git log -1 --oneline -- front/app/documents/analyze.py
 Test-Path .\front\app\documents\analyze.py
-Test-Path .\scripts\start_dashboard.ps1
+Test-Path .\front\scripts\start_dashboard.ps1
 ~~~
 
 `analyze.py`가 없다면 공유된 브랜치에 분석 코드가 있는지 확인합니다. `start_dashboard.ps1`만 없다면 아래 독립 API로 분석 개발을 계속할 수 있습니다. 기존 변경을 지우거나 덮어쓰지 마세요.
@@ -63,15 +63,15 @@ Test-Path .\scripts\start_dashboard.ps1
 **터미널 1**에서 처음 한 번 설치 후 프로젝트 전용 Ollama를 실행합니다. 모델은 각 PC에 내려받습니다.
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\setup.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\start.ps1
 ~~~
 
 **터미널 2**에서 설치된 모델 `qwen3.5:9b`를 확인하고 SQL 연결 없이 FastAPI를 실행합니다.
 
 ~~~powershell
 (Invoke-RestMethod http://127.0.0.1:11435/api/tags).models.name
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\front\scripts\start_api.ps1
 ~~~
 
 [상태 확인](http://127.0.0.1:8000/api/llm/health)에서 `ready` 확인 후 [Swagger](http://127.0.0.1:8000/docs)에서 `POST /api/llm/analyze`를 선택합니다. `Try it out`을 누르고 `file`에 텍스트 PDF, `process`에 공정명, `version`에 개정 번호를 입력한 뒤 `Execute`를 누릅니다. 최대 300쪽, 16 MiB입니다. 분석 중 다른 생성 요청은 429가 될 수 있습니다.
@@ -79,7 +79,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
 **웹 화면 연동 확인**은 스크립트가 있는 경우 Ollama를 켠 상태에서 별도 터미널로 실행합니다. 독립 API 서버는 필요 없습니다. cmd에서는 `front/start.bat`으로도 실행할 수 있습니다.
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboard.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\front\scripts\start_dashboard.ps1
 ~~~
 
 [웹 화면](http://127.0.0.1:8765) 최초 실행 시 로컬 관리자 암호를 12자 이상으로 설정합니다. 서버 상태는 `/api/health`로 확인합니다. 웹 서버는 저장 기능이 있으므로 가상 자료로 먼저 확인합니다. 승인·게시 전 담당자 검수가 필요합니다.

@@ -43,7 +43,7 @@ AI 코딩 도구로 백엔드를 점검·확장할 때는 [FastAPI 작업 프롬
 
 웹 화면(`front/pages/prototype/`)과 `/api` 경로를 한 서버(`front.app.main:app`, 8765)에서 함께 제공합니다. 예전 현장교육 대시보드는 이 웹 화면으로 대체해 지웠습니다.
 
-**Windows cmd** — 저장소의 `front/run_backend.bat`을 실행합니다. 처음 실행하면 루트에 `.venv`를 만들고 패키지를 설치한 뒤 관리자 암호를 물어봅니다. 로컬 AI 없이 화면과 흐름만 볼 때는 `front/start.bat demo`로 실행합니다.
+**Windows cmd** — 저장소의 `front/run_backend.bat`을 실행합니다. 처음 실행하면 루트에 `.venv`를 만들고 패키지를 설치한 뒤 관리자 암호를 물어봅니다. 로컬 AI 없이 화면과 흐름만 볼 때는 `front/run_backend.bat demo`로 실행합니다.
 
 ~~~bat
 front\run_backend.bat
@@ -52,7 +52,7 @@ front\run_backend.bat
 **PowerShell** — 프로젝트 Ollama 서버(11435)를 켜고 저장소 루트에서 아래 명령을 실행합니다.
 
 ~~~powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboard.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\front\scripts\start_dashboard.ps1
 ~~~
 
 [웹 화면](http://127.0.0.1:8765)에 admin으로 로그인합니다. 처음 시작할 때 입력한 12자 이상 암호가 기존 사이트 로컬 저장소의 초기 관리자 암호가 됩니다. 이후 재시작해도 기존 계정의 암호는 변경되지 않습니다.
@@ -68,13 +68,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_dashboar
 **첫 번째 창에서 Ollama를 실행합니다.** 이미 프로젝트용 서버가 11435 포트에서 실행 중이면 그대로 둡니다.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\start.ps1
 ```
 
 **두 번째 창에서 FastAPI를 실행합니다.**
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_api.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\front\scripts\start_api.ps1
 ```
 
 [Swagger UI](http://127.0.0.1:8000/docs)에서 경로를 펼친 뒤 **Try it out**을 누르고 예시를 실행합니다. 두 서버를 종료할 때는 각 창에서 Ctrl+C를 누릅니다.

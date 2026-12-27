@@ -11,13 +11,13 @@ WI-sync는 PDF 작업지침서를 공정과 작업 단계별로 정리하고, �
 저장소를 내려받은 뒤 `New_shingi` 폴더에서 PowerShell을 열어 실행하세요. 첫 설치 시 Qwen3.5 9B 모델에 약 6.5GB의 공간이 필요합니다.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\setup.ps1
 ```
 
 `Setup OK`를 확인한 뒤 개발할 때마다 아래 명령으로 프로젝트 전용 Ollama 서버를 실행합니다.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ai\scripts\start.ps1
 ```
 
 서버 주소는 `http://127.0.0.1:11435`입니다. 종료하려면 Ctrl+C를 누르세요. [설치 과정과 오류 해결](../../ai/scripts/README.md)에서 자세한 내용을 확인할 수 있습니다.
